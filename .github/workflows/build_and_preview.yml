@@ -63,10 +63,26 @@ jobs:
         run: flutter pub get
 
       - name: Build Android APK (Debug)
-        run: flutter build apk --debug
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=""
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            DART_DEFINES="--dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          fi
+          flutter build apk --debug $DART_DEFINES
 
       - name: Build Android APK (Release - unsigned)
-        run: flutter build apk --release --split-per-abi || true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=""
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            DART_DEFINES="--dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          fi
+          flutter build apk --release --split-per-abi $DART_DEFINES || true
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -109,7 +125,15 @@ jobs:
           echo "base_href=/${REPO_NAME}/" >> "$GITHUB_OUTPUT"
 
       - name: Build Flutter Web
-        run: flutter build web --release --base-href "${{ steps.pages_path.outputs.base_href }}" --no-tree-shake-icons
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          DART_DEFINES=""
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_ANON_KEY" ]; then
+            DART_DEFINES="--dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+          fi
+          flutter build web --release --base-href "${{ steps.pages_path.outputs.base_href }}" --no-tree-shake-icons $DART_DEFINES
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

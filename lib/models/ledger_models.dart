@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'approval_models.dart';
+
 enum AppLanguage { en, am }
 
 enum ContactRole { customer, importer, both }
@@ -228,24 +230,29 @@ class BusinessSettings {
     this.language = AppLanguage.en,
     this.defaultCreditDays = 14,
     this.openingCash = 0,
+    this.defaultEmployeeApprovalLimit = 20000,
   });
 
   final String businessName;
   final AppLanguage language;
   final int defaultCreditDays;
   final double openingCash;
+  final double defaultEmployeeApprovalLimit;
 
   BusinessSettings copyWith({
     String? businessName,
     AppLanguage? language,
     int? defaultCreditDays,
     double? openingCash,
+    double? defaultEmployeeApprovalLimit,
   }) {
     return BusinessSettings(
       businessName: businessName ?? this.businessName,
       language: language ?? this.language,
       defaultCreditDays: defaultCreditDays ?? this.defaultCreditDays,
       openingCash: openingCash ?? this.openingCash,
+      defaultEmployeeApprovalLimit:
+          defaultEmployeeApprovalLimit ?? this.defaultEmployeeApprovalLimit,
     );
   }
 
@@ -254,6 +261,7 @@ class BusinessSettings {
         'language': language.name,
         'defaultCreditDays': defaultCreditDays,
         'openingCash': openingCash,
+        'defaultEmployeeApprovalLimit': defaultEmployeeApprovalLimit,
       };
 
   factory BusinessSettings.fromJson(Map<String, dynamic> json) =>
@@ -263,6 +271,8 @@ class BusinessSettings {
             .byName(json['language'] as String? ?? AppLanguage.en.name),
         defaultCreditDays: (json['defaultCreditDays'] as num?)?.toInt() ?? 14,
         openingCash: (json['openingCash'] as num?)?.toDouble() ?? 0,
+        defaultEmployeeApprovalLimit:
+            (json['defaultEmployeeApprovalLimit'] as num?)?.toDouble() ?? 20000,
       );
 }
 
@@ -272,19 +282,29 @@ class LedgerSnapshot {
     required this.entries,
     required this.payments,
     required this.settings,
+    this.teamMembers = const [],
+    this.activeMemberId,
+    this.receiptSubmissions = const [],
   });
 
   final List<Contact> contacts;
   final List<LedgerEntry> entries;
   final List<PaymentRecord> payments;
   final BusinessSettings settings;
+  final List<TeamMember> teamMembers;
+  final String? activeMemberId;
+  final List<ReceiptSubmission> receiptSubmissions;
 
   Map<String, dynamic> toJson() => {
-        'version': 1,
+        'version': 2,
         'contacts': contacts.map((e) => e.toJson()).toList(),
         'entries': entries.map((e) => e.toJson()).toList(),
         'payments': payments.map((e) => e.toJson()).toList(),
         'settings': settings.toJson(),
+        'teamMembers': teamMembers.map((e) => e.toJson()).toList(),
+        'activeMemberId': activeMemberId,
+        'receiptSubmissions':
+            receiptSubmissions.map((e) => e.toJson()).toList(),
       };
 
   String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
@@ -303,6 +323,13 @@ class LedgerSnapshot {
             ? BusinessSettings.fromJson(
                 json['settings'] as Map<String, dynamic>)
             : const BusinessSettings(),
+        teamMembers: (json['teamMembers'] as List<dynamic>? ?? [])
+            .map((e) => TeamMember.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        activeMemberId: json['activeMemberId'] as String?,
+        receiptSubmissions: (json['receiptSubmissions'] as List<dynamic>? ?? [])
+            .map((e) => ReceiptSubmission.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

@@ -1,3 +1,4 @@
+import '../models/approval_models.dart';
 import '../models/ledger_models.dart';
 
 class DemoData {
@@ -271,15 +272,103 @@ class DemoData {
       ),
     ];
 
+    final teamMembers = [
+      const TeamMember(
+        id: 'usr_owner',
+        fullName: 'Abel (Owner)',
+        role: UserRole.admin,
+        telegramUserId: 100450112,
+        language: AppLanguage.en,
+      ),
+      const TeamMember(
+        id: 'usr_coadmin',
+        fullName: 'Sara (Co-Admin)',
+        role: UserRole.admin,
+        telegramUserId: 100450228,
+        language: AppLanguage.am,
+      ),
+      const TeamMember(
+        id: 'usr_staff_1',
+        fullName: 'Dawit (Staff)',
+        role: UserRole.employee,
+        approvalLimitEtb: 20000,
+        telegramUserId: 100450339,
+        language: AppLanguage.am,
+      ),
+    ];
+
+    final receiptSubmissions = [
+      ReceiptSubmission(
+        id: 'rcpt_1',
+        senderName: 'Hana General Trading',
+        receiverName: 'TradeLedger Shop',
+        receiverAccount: 'Telebirr 0911-000-111',
+        amount: 15000,
+        feeAmount: 10,
+        paidAt: DateTime(now.year, now.month, now.day, 9, 42),
+        channel: PaymentChannel.telebirr,
+        referenceNo: 'TLB26360HN01',
+        note: 'Partial balance payment',
+        suggestedPaymentType: PaymentType.customerToTrader,
+        matchedCustomerId: 'cust_hana',
+        riskFlags: const [],
+        confidence: 0.96,
+        submittedByName: 'Dawit (Staff) · Telegram',
+        createdAt: DateTime(now.year, now.month, now.day, 9, 44),
+      ),
+      ReceiptSubmission(
+        id: 'rcpt_2',
+        senderName: 'Selam Construction',
+        receiverName: 'Sheba Steel Import',
+        receiverAccount: 'Awash 0132049581100',
+        amount: 95000,
+        feeAmount: 25,
+        paidAt: DateTime(now.year, now.month, now.day, 11, 15),
+        channel: PaymentChannel.awash,
+        referenceNo: 'AW26360SLM77',
+        note: 'Direct transfer for Rebar 12mm',
+        suggestedPaymentType: PaymentType.directToImporter,
+        matchedCustomerId: 'cust_selam',
+        matchedImporterId: 'imp_sheba',
+        riskFlags: const ['exceeds_limit'],
+        confidence: 0.94,
+        submittedByName: 'Dawit (Staff) · Telegram',
+        createdAt: DateTime(now.year, now.month, now.day, 11, 17),
+      ),
+      ReceiptSubmission(
+        id: 'rcpt_3',
+        senderName: 'Dawit Hardware Store',
+        receiverName: 'Abay Trading Imports',
+        receiverAccount: 'CBE 1000238491023',
+        amount: 100000,
+        feeAmount: 0,
+        paidAt: daysAgo(12),
+        channel: PaymentChannel.cbe,
+        referenceNo: 'FT26348ABY91',
+        note: 'Forwarded again via Telegram',
+        suggestedPaymentType: PaymentType.directToImporter,
+        matchedCustomerId: 'cust_dawit',
+        matchedImporterId: 'imp_abay',
+        riskFlags: const ['duplicate_ref', 'old_receipt'],
+        confidence: 0.89,
+        submittedByName: 'Telegram Bot',
+        createdAt: DateTime(now.year, now.month, now.day, 10, 5),
+      ),
+    ];
+
     return LedgerSnapshot(
       contacts: contacts,
       entries: entries,
       payments: payments,
+      teamMembers: teamMembers,
+      activeMemberId: 'usr_owner',
+      receiptSubmissions: receiptSubmissions,
       settings: const BusinessSettings(
         businessName: 'TradeLedger Demo',
         language: AppLanguage.en,
         defaultCreditDays: 14,
         openingCash: 45000,
+        defaultEmployeeApprovalLimit: 20000,
       ),
     );
   }

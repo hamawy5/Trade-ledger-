@@ -174,4 +174,40 @@ void main() {
     expect(find.text('ለአስመጪዎች የሚከፍሉት'), findsOneWidget);
     expect(find.text('EN'), findsOneWidget);
   });
+
+  group('Phase 1.5 Approval Limits & Receipt Duplicate Protection', () {
+    test('Employee can approve under limit, blocked over limit & duplicates',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      // Switch to Employee (Dawit, 20,000 ETB limit)
+      await controller.setActiveMember('usr_staff_1');
+      expect(controller.activeMember.isAdmin, isFalse);
+
+      // 1) Under-limit clean receipt (15,000 ETB) -> Employee can approve
+      final clean = controller.pendingReceipts
+          .firstWhere((r) => r.id == 'rcpt_1');
+      final okErr = await controller.approveReceipt(clean);
+      expect(okErr, isNull);
+
+      // 2) Over-limit receipt (95,000 ETB) -> Blocked for Employee
+      final overLimit = controller.pendingReceipts
+          .firstWhere((r) => r.id == 'rcpt_2');
+      final limitErr = await controller.approveReceipt(overLimit);
+      expect(limitErr, isNotNull);
+
+      // 3) Switch to Co-Admin (multi-admin support!) -> Can approve 95,000 ETB
+      await controller.setActiveMember('usr_coadmin');
+      expect(controller.activeMember.isAdmin, isTrue);
+      final adminErr = await controller.approveReceipt(overLimit);
+      expect(adminErr, isNull);
+
+      // 4) Duplicate reference (FT26348ABY91) -> Blocked even for Admin
+      final dup = controller.pendingReceipts
+          .firstWhere((r) => r.id == 'rcpt_3');
+      final dupErr = await controller.approveReceipt(dup);
+      expect(dupErr, isNotNull);
+    });
+  });
 }

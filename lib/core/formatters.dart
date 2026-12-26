@@ -7,6 +7,7 @@ class AppFormatters {
   static final NumberFormat _decimal = NumberFormat('#,##0.00', 'en_US');
   static final DateFormat _shortDate = DateFormat('MMM d, y');
   static final DateFormat _dayMonth = DateFormat('MMM d');
+  static final DateFormat _dateTime = DateFormat('MMM d, y · HH:mm');
 
   /// Formats an ETB amount cleanly, omitting `.00` for whole Birr values.
   static String etb(double amount, {bool showSign = false}) {
@@ -40,6 +41,8 @@ class AppFormatters {
   static String shortDate(DateTime date) => _shortDate.format(date);
 
   static String dayMonth(DateTime date) => _dayMonth.format(date);
+
+  static String dateTime(DateTime date) => _dateTime.format(date);
 
   static String initials(String name) {
     final parts = name.trim().split(RegExp(r'\s+'));

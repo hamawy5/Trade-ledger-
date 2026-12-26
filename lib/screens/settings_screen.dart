@@ -2,10 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/supabase_config.dart';
 import '../core/theme.dart';
 import '../models/ledger_models.dart';
 import '../state/ledger_controller.dart';
 import '../widgets/common_widgets.dart';
+import 'approvals_screen.dart';
+import 'team_settings_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -133,6 +136,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                   selected: {controller.language},
                   onSelectionChanged: (v) => controller.setLanguage(v.first),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SectionHeader(title: s.cloudStatusTitle),
+          const SizedBox(height: 8),
+          Material(
+            color: AppColors.surface,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppColors.border),
+            ),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(
+                    SupabaseConfig.isConfigured
+                        ? Icons.cloud_done_outlined
+                        : Icons.cloud_off_outlined,
+                    color: SupabaseConfig.isConfigured
+                        ? AppColors.emerald
+                        : AppColors.amber,
+                  ),
+                  title: Text(
+                    s.cloudStatusTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    SupabaseConfig.isConfigured
+                        ? s.cloudConnected
+                        : s.cloudDemoMode,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                const Divider(indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.admin_panel_settings_outlined,
+                      color: AppColors.navy),
+                  title: Text(
+                    s.teamTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    s.teamSubtitle,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.inkMuted),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const TeamSettingsScreen(),
+                    ),
+                  ),
+                ),
+                const Divider(indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.telegram_rounded,
+                      color: AppColors.navy),
+                  title: Text(
+                    s.approvalsTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    s.approvalsSubtitle,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: controller.pendingReceipts.isNotEmpty
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.amber,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '${controller.pendingReceipts.length}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.chevron_right_rounded,
+                          color: AppColors.inkMuted),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ApprovalsScreen(),
+                    ),
+                  ),
                 ),
               ],
             ),

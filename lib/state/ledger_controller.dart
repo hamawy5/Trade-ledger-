@@ -4,6 +4,7 @@ import '../data/demo_data.dart';
 import '../data/ledger_repository.dart';
 import '../core/formatters.dart';
 import '../core/localization.dart';
+import '../models/approval_models.dart';
 import '../models/ledger_models.dart';
 
 class LedgerController extends ChangeNotifier {
@@ -17,12 +18,35 @@ class LedgerController extends ChangeNotifier {
   List<Contact> _contacts = [];
   List<LedgerEntry> _entries = [];
   List<PaymentRecord> _payments = [];
+  List<TeamMember> _teamMembers = [];
+  String? _activeMemberId;
+  List<ReceiptSubmission> _receiptSubmissions = [];
   BusinessSettings _settings = const BusinessSettings();
   bool _isDemoData = false;
 
   List<Contact> get contacts => List.unmodifiable(_contacts);
   List<LedgerEntry> get entries => List.unmodifiable(_entries);
   List<PaymentRecord> get payments => List.unmodifiable(_payments);
+  List<TeamMember> get teamMembers => List.unmodifiable(_teamMembers);
+  List<ReceiptSubmission> get receiptSubmissions =>
+      List.unmodifiable(_receiptSubmissions);
+  List<ReceiptSubmission> get pendingReceipts => _receiptSubmissions
+      .where((r) => r.status == ReceiptStatus.pendingReview)
+      .toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  TeamMember get activeMember {
+    for (final m in _teamMembers) {
+      if (m.id == _activeMemberId) return m;
+    }
+    if (_teamMembers.isNotEmpty) return _teamMembers.first;
+    return const TeamMember(
+      id: 'usr_owner',
+      fullName: 'Owner',
+      role: UserRole.admin,
+    );
+  }
+
   BusinessSettings get settings => _settings;
   AppLanguage get language => _settings.language;
   AppStrings get strings => AppStrings(_settings.language);
@@ -47,6 +71,18 @@ class LedgerController extends ChangeNotifier {
     _contacts = List<Contact>.from(snapshot.contacts);
     _entries = List<LedgerEntry>.from(snapshot.entries);
     _payments = List<PaymentRecord>.from(snapshot.payments);
+    _teamMembers = snapshot.teamMembers.isNotEmpty
+        ? List<TeamMember>.from(snapshot.teamMembers)
+        : [
+            const TeamMember(
+              id: 'usr_owner',
+              fullName: 'Owner (Admin)',
+              role: UserRole.admin,
+            ),
+          ];
+    _activeMemberId = snapshot.activeMemberId ?? _teamMembers.first.id;
+    _receiptSubmissions =
+        List<ReceiptSubmission>.from(snapshot.receiptSubmissions);
     _settings = snapshot.settings;
     _isDemoData = snapshot.settings.businessName == 'TradeLedger Demo';
   }
@@ -56,6 +92,9 @@ class LedgerController extends ChangeNotifier {
       contacts: _contacts,
       entries: _entries,
       payments: _payments,
+      teamMembers: _teamMembers,
+      activeMemberId: _activeMemberId,
+      receiptSubmissions: _receiptSubmissions,
       settings: _settings,
     ));
   }
@@ -503,6 +542,9 @@ class LedgerController extends ChangeNotifier {
       contacts: _contacts,
       entries: _entries,
       payments: _payments,
+      teamMembers: _teamMembers,
+      activeMemberId: _activeMemberId,
+      receiptSubmissions: _receiptSubmissions,
       settings: _settings,
     ).toJsonString();
   }
@@ -514,6 +556,9 @@ class LedgerController extends ChangeNotifier {
       contacts: demo.contacts,
       entries: demo.entries,
       payments: demo.payments,
+      teamMembers: demo.teamMembers,
+      activeMemberId: demo.activeMemberId,
+      receiptSubmissions: demo.receiptSubmissions,
       settings: demo.settings.copyWith(language: currentLang),
     ));
     notifyListeners();
@@ -525,13 +570,128 @@ class LedgerController extends ChangeNotifier {
     _contacts = [];
     _entries = [];
     _payments = [];
+    _receiptSubmissions = [];
     _settings = BusinessSettings(
       businessName: 'TradeLedger',
       language: currentLang,
       defaultCreditDays: _settings.defaultCreditDays,
       openingCash: 0,
+      defaultEmployeeApprovalLimit: _settings.defaultEmployeeApprovalLimit,
     );
     _isDemoData = false;
+    notifyListeners();
+    await _persist();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 1.5 — Multi-Admin, Employee ETB Limits & Telegram Receipt Approvals
+  // ---------------------------------------------------------------------------
+
+  bool hasDuplicateReference(String ref) {
+    final norm = ref.trim().toUpperCase();
+    if (norm.isEmpty) return false;
+    return _payments.any((p) => p.referenceNo.trim().toUpperCase() == norm);
+  }
+
+  Future<void> setActiveMember(String memberId) async {
+    if (!_teamMembers.any((m) => m.id == memberId)) return;
+    _activeMemberId = memberId;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateDefaultEmployeeLimit(double limitEtb) async {
+    _settings = _settings.copyWith(
+      defaultEmployeeApprovalLimit: limitEtb < 0 ? 0 : limitEtb,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addTeamMember({
+    required String fullName,
+    required UserRole role,
+    double? approvalLimitEtb,
+    int? telegramUserId,
+    AppLanguage? language,
+  }) async {
+    _teamMembers.add(TeamMember(
+      id: _nextId('usr'),
+      fullName: fullName.trim(),
+      role: role,
+      approvalLimitEtb: role == UserRole.admin ? null : approvalLimitEtb,
+      telegramUserId: telegramUserId,
+      language: language ?? _settings.language,
+    ));
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateTeamMember(TeamMember updated) async {
+    final idx = _teamMembers.indexWhere((m) => m.id == updated.id);
+    if (idx == -1) return;
+    _teamMembers[idx] = updated;
+    notifyListeners();
+    await _persist();
+  }
+
+  /// Approves a Telegram OCR receipt submission and records the payment.
+  /// Returns `null` on success, or a localized error message if blocked.
+  Future<String?> approveReceipt(
+    ReceiptSubmission sub, {
+    bool forceDuplicateOverride = false,
+  }) async {
+    final actor = activeMember;
+    final s = strings;
+
+    if (sub.requiresAdminFor(actor, _settings.defaultEmployeeApprovalLimit)) {
+      return s.adminRequiredNotice;
+    }
+
+    if (!forceDuplicateOverride && hasDuplicateReference(sub.referenceNo)) {
+      return s.duplicateRefBlocked;
+    }
+
+    final paymentType = sub.suggestedPaymentType;
+    await addPayment(
+      type: paymentType,
+      amount: sub.amount,
+      customerId: sub.matchedCustomerId ??
+          (customers.isNotEmpty ? customers.first.id : null),
+      importerId: sub.matchedImporterId ??
+          (importers.isNotEmpty ? importers.first.id : null),
+      channel: sub.channel,
+      referenceNo: sub.referenceNo,
+      verificationStatus: paymentType == PaymentType.directToImporter
+          ? VerificationStatus.pending
+          : VerificationStatus.confirmed,
+      date: sub.paidAt,
+      note: sub.note.isNotEmpty
+          ? '${sub.note} (Telegram · Approved by ${actor.fullName})'
+          : 'Telegram receipt · Approved by ${actor.fullName}',
+    );
+
+    final idx = _receiptSubmissions.indexWhere((r) => r.id == sub.id);
+    if (idx != -1) {
+      _receiptSubmissions[idx] = _receiptSubmissions[idx].copyWith(
+        status: ReceiptStatus.approved,
+        reviewedByName: actor.fullName,
+        reviewedAt: DateTime.now(),
+      );
+      notifyListeners();
+      await _persist();
+    }
+    return null;
+  }
+
+  Future<void> rejectReceipt(String submissionId) async {
+    final idx = _receiptSubmissions.indexWhere((r) => r.id == submissionId);
+    if (idx == -1) return;
+    _receiptSubmissions[idx] = _receiptSubmissions[idx].copyWith(
+      status: ReceiptStatus.rejected,
+      reviewedByName: activeMember.fullName,
+      reviewedAt: DateTime.now(),
+    );
     notifyListeners();
     await _persist();
   }

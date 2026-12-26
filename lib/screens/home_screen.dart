@@ -8,6 +8,7 @@ import '../state/ledger_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/record_debt_sheet.dart';
 import '../widgets/record_payment_sheet.dart';
+import 'approvals_screen.dart';
 import 'contact_detail_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -257,7 +258,82 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 16),
+          // Telegram Receipt Approvals Entry Card
+          InkWell(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const ApprovalsScreen()),
+            ),
+            borderRadius: BorderRadius.circular(16),
+            child: Ink(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: controller.pendingReceipts.isNotEmpty
+                    ? AppColors.amberSoft
+                    : AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: controller.pendingReceipts.isNotEmpty
+                      ? AppColors.amber.withAlpha(110)
+                      : AppColors.border,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(9),
+                    decoration: BoxDecoration(
+                      color: controller.pendingReceipts.isNotEmpty
+                          ? AppColors.amber.withAlpha(32)
+                          : AppColors.navySoft,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Icon(
+                      Icons.telegram_rounded,
+                      size: 20,
+                      color: controller.pendingReceipts.isNotEmpty
+                          ? AppColors.amber
+                          : AppColors.navy,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.approvalsTitle,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          controller.pendingReceipts.isNotEmpty
+                              ? '${controller.pendingReceipts.length} ${s.statusPendingReview} · ${controller.activeMember.fullName}'
+                              : s.noPendingReceipts,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: controller.pendingReceipts.isNotEmpty
+                                ? AppColors.amber
+                                : AppColors.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.inkMuted),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
           // Pending & Disputed Pass-Through Verification Queue
           SectionHeader(
             title: s.needsConfirmation,

@@ -1,0 +1,622 @@
+// Supabase Edge Function: telegram-webhook
+// Receives payment screenshots forwarded to the TradeLedger Telegram Bot,
+// extracts structured fields via Gemini Vision, runs anti-fake/duplicate checks,
+// stores the receipt in Supabase Storage, and replies in EN / አማርኛ with
+// inline Approve / Reject buttons enforcing employee ETB approval limits.
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
+const TELEGRAM_WEBHOOK_SECRET = Deno.env.get("TELEGRAM_WEBHOOK_SECRET") ?? "";
+const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY")!;
+const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-2.5-flash";
+
+const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+
+interface ProfileRow {
+  id: string;
+  business_id: string;
+  full_name: string;
+  role: "admin" | "employee";
+  approval_limit_etb: number | null;
+  telegram_user_id: number;
+  language: "en" | "am";
+  is_active: boolean;
+}
+
+interface ExtractedReceipt {
+  sender_name: string;
+  receiver_name: string;
+  receiver_account: string;
+  amount: number | null;
+  fee_amount: number;
+  paid_at: string | null;
+  channel: "cbe" | "telebirr" | "awash" | "abyssinia" | "cash" | "other";
+  reference_no: string;
+  note: string;
+  confidence: number;
+  visual_warnings: string[];
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") {
+    return new Response("OK", { status: 200 });
+  }
+
+  if (TELEGRAM_WEBHOOK_SECRET) {
+    const headerSecret = req.headers.get("x-telegram-bot-api-secret-token");
+    if (headerSecret !== TELEGRAM_WEBHOOK_SECRET) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+  }
+
+  try {
+    const update = await req.json();
+
+    if (update.callback_query) {
+      await handleCallback(update.callback_query);
+      return new Response("OK", { status: 200 });
+    }
+
+    const msg = update.message;
+    if (!msg) return new Response("OK", { status: 200 });
+
+    const chatId: number = msg.chat.id;
+    const tgUserId: number = msg.from?.id;
+    const text: string = (msg.text ?? "").trim();
+
+    const profile = await findProfileByTelegram(tgUserId);
+
+    // Unlinked Telegram user — reply with their ID so an Admin can link them
+    if (!profile) {
+      await sendTelegramMessage(
+        chatId,
+        `👋 Welcome to <b>TradeLedger Bot</b> / እንኳን ወደ ትሬድሌጀር ቦት በደህና መጡ!\n\n` +
+          `Your Telegram ID is: <code>${tgUserId}</code>\n` +
+          `Ask your Admin to link this ID inside <b>Settings → Team & Approvals</b>.\n` +
+          `አስተዳዳሪዎ ይህን መለያ በቅንብሮች → ቡድን እና ማረጋገጫዎች እንዲያገናኙት ይጠይቁ።`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    const isAm = profile.language === "am";
+
+    if (text.startsWith("/lang")) {
+      const nextLang = text.toLowerCase().includes("am") ? "am" : "en";
+      await supabase
+        .from("profiles")
+        .update({ language: nextLang })
+        .eq("id", profile.id);
+      await sendTelegramMessage(
+        chatId,
+        nextLang === "am"
+          ? "✅ የቦት ቋንቋ ወደ <b>አማርኛ</b> ተቀይሯል።"
+          : "✅ Bot language switched to <b>English</b>.",
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    if (text.startsWith("/start") || text.startsWith("/help")) {
+      await sendTelegramMessage(
+        chatId,
+        isAm
+          ? `🧾 <b>ትሬድሌጀር የደረሰኝ መርማሪ</b>\n\nየክፍያ ስክሪንሾት (CBE, Telebirr, Awash, Abyssinia) ወደዚህ ይላኩ።\n\n• ቦቱ ላኪ፣ ተቀባይ፣ መጠን፣ ቀን/ሰዓት እና ማጣቀሻ ቁጥር ያነባል።\n• ተደጋጋሚ ወይም አጠራጣሪ ደረሰኞችን ይጠቁማል።\n• ቋንቋ ለመቀየር: <code>/lang en</code> ወይም <code>/lang am</code>`
+          : `🧾 <b>TradeLedger Receipt Verifier</b>\n\nForward any payment screenshot (CBE, Telebirr, Awash, Abyssinia) here.\n\n• Extracts sender, receiver, amount, date/time & reference ID.\n• Flags duplicates, account mismatches & suspicious edits.\n• Switch language: <code>/lang en</code> or <code>/lang am</code>`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    // Handle photo or image document
+    const fileId = extractImageFileId(msg);
+    if (!fileId) {
+      await sendTelegramMessage(
+        chatId,
+        isAm
+          ? "እባክዎ የክፍያ ደረሰኝ ፎቶ/ስክሪንሾት ይላኩ።"
+          : "Please forward a payment receipt photo or screenshot.",
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    await sendTelegramMessage(
+      chatId,
+      isAm ? "⏳ ደረሰኙን እያነበብኩ ነው..." : "⏳ Reading & checking receipt...",
+    );
+
+    const { bytes, mimeType } = await downloadTelegramFile(fileId);
+    const sha256 = await computeSha256Hex(bytes);
+
+    // Upload private receipt image to Supabase Storage
+    const ext = mimeType.includes("png") ? "png" : "jpg";
+    const imagePath = `${profile.business_id}/${Date.now()}_${msg.message_id}.${ext}`;
+    const { error: uploadError } = await supabase.storage
+      .from("receipts")
+      .upload(imagePath, bytes, { contentType: mimeType, upsert: false });
+    if (uploadError) throw uploadError;
+
+    // Extract fields with Gemini Vision
+    const extracted = await extractReceiptWithGemini(bytes, mimeType);
+    const normalizedRef = (extracted.reference_no ?? "").trim().toUpperCase();
+
+    // Load business limit + contacts for smart matching & verification
+    const [{ data: business }, { data: contacts }] = await Promise.all([
+      supabase
+        .from("businesses")
+        .select("default_employee_approval_limit")
+        .eq("id", profile.business_id)
+        .single(),
+      supabase
+        .from("contacts")
+        .select("id, name, role, phone, bank_info")
+        .eq("business_id", profile.business_id),
+    ]);
+
+    const effectiveLimit =
+      profile.role === "admin"
+        ? Number.MAX_SAFE_INTEGER
+        : Number(
+          profile.approval_limit_etb ??
+            business?.default_employee_approval_limit ??
+            0,
+        );
+
+    const riskFlags: string[] = [...(extracted.visual_warnings ?? [])];
+
+    // 1. Duplicate reference check
+    let duplicatePaymentId: string | null = null;
+    if (normalizedRef) {
+      const { data: dupPay } = await supabase
+        .from("payments")
+        .select("id")
+        .eq("business_id", profile.business_id)
+        .ilike("reference_no", normalizedRef)
+        .neq("approval_status", "rejected")
+        .limit(1);
+      if (dupPay && dupPay.length > 0) {
+        riskFlags.push("duplicate_ref");
+        duplicatePaymentId = dupPay[0].id;
+      }
+    }
+
+    // 2. Duplicate image hash check
+    const { data: dupImg } = await supabase
+      .from("receipt_submissions")
+      .select("id")
+      .eq("business_id", profile.business_id)
+      .eq("image_sha256", sha256)
+      .neq("status", "rejected")
+      .limit(1);
+    if (dupImg && dupImg.length > 0) {
+      riskFlags.push("duplicate_image");
+    }
+
+    // 3. Date checks (stale > 24h or future)
+    if (extracted.paid_at) {
+      const paidDate = new Date(extracted.paid_at);
+      if (!Number.isNaN(paidDate.getTime())) {
+        const ageHours = (Date.now() - paidDate.getTime()) / 3600000;
+        if (ageHours > 24) riskFlags.push("old_receipt");
+        if (ageHours < -1) riskFlags.push("future_timestamp");
+      }
+    } else {
+      riskFlags.push("missing_timestamp");
+    }
+
+    // 4. Match Customer & Importer against saved contacts
+    const contactList = contacts ?? [];
+    const matchedCustomer = findBestContact(
+      contactList.filter((c) => c.role === "customer" || c.role === "both"),
+      extracted.sender_name,
+    );
+    const matchedImporter = findBestContact(
+      contactList.filter((c) => c.role === "importer" || c.role === "both"),
+      `${extracted.receiver_name} ${extracted.receiver_account}`,
+      true,
+    );
+
+    if (
+      extracted.receiver_account &&
+      !matchedImporter &&
+      contactList.some((c) => c.role === "importer" && c.bank_info)
+    ) {
+      riskFlags.push("receiver_mismatch");
+    }
+
+    const amount = extracted.amount ?? 0;
+    const exceedsLimit = profile.role !== "admin" && amount > effectiveLimit;
+    if (exceedsLimit) riskFlags.push("exceeds_limit");
+
+    const hasBlockingFlag = riskFlags.some((f) =>
+      ["duplicate_ref", "duplicate_image", "receiver_mismatch", "exceeds_limit"]
+        .includes(f)
+    );
+    const requiresAdmin = hasBlockingFlag;
+
+    const { data: submission, error: insertError } = await supabase
+      .from("receipt_submissions")
+      .insert({
+        business_id: profile.business_id,
+        telegram_chat_id: chatId,
+        telegram_message_id: msg.message_id,
+        telegram_user_id: tgUserId,
+        submitted_by: profile.id,
+        image_path: imagePath,
+        image_sha256: sha256,
+        extracted_json: extracted,
+        sender_name: extracted.sender_name ?? "",
+        receiver_name: extracted.receiver_name ?? "",
+        receiver_account: extracted.receiver_account ?? "",
+        amount: extracted.amount,
+        fee_amount: extracted.fee_amount ?? 0,
+        paid_at: extracted.paid_at,
+        channel: extracted.channel ?? "other",
+        reference_no: normalizedRef,
+        note: extracted.note || (msg.caption ?? ""),
+        suggested_payment_type: matchedImporter
+          ? "directToImporter"
+          : "customerToTrader",
+        matched_customer_id: matchedCustomer?.id ?? null,
+        matched_importer_id: matchedImporter?.id ?? null,
+        duplicate_of_payment_id: duplicatePaymentId,
+        risk_flags: Array.from(new Set(riskFlags)),
+        confidence: extracted.confidence ?? 0.5,
+        requires_admin: requiresAdmin,
+        language: profile.language,
+        status: "pending_review",
+      })
+      .select()
+      .single();
+
+    if (insertError) throw insertError;
+
+    const summary = formatReviewMessage({
+      extracted,
+      normalizedRef,
+      matchedCustomerName: matchedCustomer?.name,
+      matchedImporterName: matchedImporter?.name,
+      riskFlags: Array.from(new Set(riskFlags)),
+      requiresAdmin,
+      isAm,
+    });
+
+    const buttons = requiresAdmin && profile.role !== "admin"
+      ? [[
+        {
+          text: isAm ? "❌ ሰርዝ / ውድቅ አድርግ" : "❌ Reject",
+          callback_data: `reject:${submission.id}`,
+        },
+      ]]
+      : [[
+        {
+          text: isAm ? "✅ አረጋግጥና መዝግብ" : "✅ Approve",
+          callback_data: `approve:${submission.id}`,
+        },
+        {
+          text: isAm ? "❌ ውድቅ አድርግ" : "❌ Reject",
+          callback_data: `reject:${submission.id}`,
+        },
+      ]];
+
+    await sendTelegramMessage(chatId, summary, { inline_keyboard: buttons });
+    return new Response("OK", { status: 200 });
+  } catch (err) {
+    console.error("telegram-webhook error:", err);
+    return new Response("Error handled", { status: 200 });
+  }
+});
+
+async function handleCallback(cb: Record<string, unknown>) {
+  const cbId = String(cb.id);
+  const data = String(cb.data ?? "");
+  const from = cb.from as Record<string, unknown>;
+  const tgUserId = Number(from.id);
+  const msg = cb.message as Record<string, unknown>;
+  const chatId = Number((msg.chat as Record<string, unknown>).id);
+  const messageId = Number(msg.message_id);
+
+  const profile = await findProfileByTelegram(tgUserId);
+  if (!profile) {
+    await answerCallback(cbId, "Account not linked.");
+    return;
+  }
+  const isAm = profile.language === "am";
+
+  const [action, submissionId] = data.split(":");
+  if (!submissionId || (action !== "approve" && action !== "reject")) {
+    await answerCallback(cbId, "Invalid action.");
+    return;
+  }
+
+  if (action === "reject") {
+    await supabase
+      .from("receipt_submissions")
+      .update({
+        status: "rejected",
+        reviewed_by: profile.id,
+        reviewed_at: new Date().toISOString(),
+      })
+      .eq("id", submissionId)
+      .eq("business_id", profile.business_id)
+      .eq("status", "pending_review");
+
+    await answerCallback(cbId, isAm ? "ውድቅ ተደርጓል" : "Rejected");
+    await editTelegramButtons(
+      chatId,
+      messageId,
+      isAm
+        ? `\n\n❌ <b>ውድቅ ተደርጓል</b> (${profile.full_name})`
+        : `\n\n❌ <b>Rejected</b> by ${profile.full_name}`,
+    );
+    return;
+  }
+
+  const { error } = await supabase.rpc("approve_receipt_submission", {
+    p_submission_id: submissionId,
+    p_actor_id: profile.id,
+    p_verification_status: "pending",
+  });
+
+  if (error) {
+    const errMsg = error.message.includes("APPROVAL_LIMIT_EXCEEDED")
+      ? (isAm
+        ? "መጠኑ ከእርስዎ የማረጋገጫ ገደብ በላይ ነው። አስተዳዳሪ ማረጋገጥ አለበት።"
+        : "Amount exceeds your approval limit. An Admin must approve.")
+      : error.message.includes("ADMIN_REQUIRED")
+      ? (isAm
+        ? "አጠራጣሪ/ተደጋጋሚ ደረሰኝ ነው። አስተዳዳሪ መመርመር አለበት።"
+        : "Flagged receipt requires Admin review.")
+      : error.message.includes("DUPLICATE_REFERENCE")
+      ? (isAm
+        ? "ይህ የማጣቀሻ ቁጥር ቀደም ብሎ ተመዝግቧል!"
+        : "This reference number already exists!")
+      : error.message;
+    await answerCallback(cbId, errMsg, true);
+    return;
+  }
+
+  await answerCallback(cbId, isAm ? "ተመዝግቧል!" : "Approved & saved!");
+  await editTelegramButtons(
+    chatId,
+    messageId,
+    isAm
+      ? `\n\n✅ <b>ጸድቆ ወደ ትሬድሌጀር ተመዝግቧል</b> (${profile.full_name})`
+      : `\n\n✅ <b>Approved & Recorded</b> by ${profile.full_name}`,
+  );
+}
+
+async function findProfileByTelegram(tgUserId: number): Promise<ProfileRow | null> {
+  const { data } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("telegram_user_id", tgUserId)
+    .eq("is_active", true)
+    .limit(1);
+  return data && data.length > 0 ? (data[0] as ProfileRow) : null;
+}
+
+function extractImageFileId(msg: Record<string, unknown>): string | null {
+  const photos = msg.photo as Array<{ file_id: string }> | undefined;
+  if (photos && photos.length > 0) {
+    return photos[photos.length - 1].file_id;
+  }
+  const doc = msg.document as { file_id: string; mime_type?: string } | undefined;
+  if (doc && (doc.mime_type ?? "").startsWith("image/")) {
+    return doc.file_id;
+  }
+  return null;
+}
+
+async function downloadTelegramFile(
+  fileId: string,
+): Promise<{ bytes: Uint8Array; mimeType: string }> {
+  const metaRes = await fetch(
+    `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getFile?file_id=${fileId}`,
+  );
+  const metaJson = await metaRes.json();
+  const filePath = metaJson.result.file_path as string;
+  const mimeType = filePath.endsWith(".png") ? "image/png" : "image/jpeg";
+  const fileRes = await fetch(
+    `https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`,
+  );
+  const buf = new Uint8Array(await fileRes.arrayBuffer());
+  return { bytes: buf, mimeType };
+}
+
+async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+async function extractReceiptWithGemini(
+  bytes: Uint8Array,
+  mimeType: string,
+): Promise<ExtractedReceipt> {
+  const prompt = `You are a payment receipt analyzer for Ethiopian bank & mobile money transfers (CBE, Telebirr, Awash, Abyssinia, etc.).
+Read the screenshot carefully and return ONLY valid JSON matching this exact schema:
+{
+  "sender_name": "string or empty",
+  "receiver_name": "string or empty",
+  "receiver_account": "string or empty (account or phone number)",
+  "amount": number or null,
+  "fee_amount": number (0 if absent),
+  "paid_at": "ISO 8601 timestamp with offset if visible, else null",
+  "channel": "cbe" | "telebirr" | "awash" | "abyssinia" | "cash" | "other",
+  "reference_no": "exact transaction/reference ID, or empty",
+  "note": "payment reason/remark if visible, else empty",
+  "confidence": number between 0 and 1,
+  "visual_warnings": ["array of short codes if suspicious: edited_font, cropped_reference, blurry_amount, missing_header"]
+}`;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              {
+                inline_data: {
+                  mime_type: mimeType,
+                  data: uint8ToBase64(bytes),
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          response_mime_type: "application/json",
+          temperature: 0.1,
+        },
+      }),
+    },
+  );
+
+  const json = await res.json();
+  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+  try {
+    return JSON.parse(rawText) as ExtractedReceipt;
+  } catch {
+    return {
+      sender_name: "",
+      receiver_name: "",
+      receiver_account: "",
+      amount: null,
+      fee_amount: 0,
+      paid_at: null,
+      channel: "other",
+      reference_no: "",
+      note: "",
+      confidence: 0.2,
+      visual_warnings: ["parse_error"],
+    };
+  }
+}
+
+function findBestContact(
+  contacts: Array<{ id: string; name: string; phone: string; bank_info: string }>,
+  haystack: string,
+  checkBank = false,
+) {
+  const norm = haystack.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!norm) return null;
+  for (const c of contacts) {
+    const bankDigits = (c.bank_info ?? "").replace(/[^0-9]/g, "");
+    if (checkBank && bankDigits.length >= 6) {
+      const tail = bankDigits.slice(-6);
+      if (norm.includes(tail)) return c;
+    }
+    const nameTokens = c.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
+    if (nameTokens.some((t) => haystack.toLowerCase().includes(t))) {
+      return c;
+    }
+  }
+  return null;
+}
+
+function formatReviewMessage(args: {
+  extracted: ExtractedReceipt;
+  normalizedRef: string;
+  matchedCustomerName?: string;
+  matchedImporterName?: string;
+  riskFlags: string[];
+  requiresAdmin: boolean;
+  isAm: boolean;
+}): string {
+  const { extracted, normalizedRef, matchedCustomerName, matchedImporterName, riskFlags, requiresAdmin, isAm } = args;
+  const amountText = extracted.amount != null
+    ? `${extracted.amount.toLocaleString("en-US")} ETB`
+    : (isAm ? "አልተነበበም" : "Not detected");
+
+  const lines = isAm
+    ? [
+      "🧾 <b>የደረሰኝ ንባብ ውጤት</b>",
+      `• <b>ላኪ:</b> ${extracted.sender_name || "—"}${matchedCustomerName ? ` (✓ ${matchedCustomerName})` : ""}`,
+      `• <b>ተቀባይ:</b> ${extracted.receiver_name || "—"} ${extracted.receiver_account || ""}${matchedImporterName ? ` (✓ ${matchedImporterName})` : ""}`,
+      `• <b>መጠን:</b> <b>${amountText}</b>`,
+      `• <b>መንገድ:</b> ${extracted.channel.toUpperCase()}`,
+      `• <b>ቀን/ሰዓት:</b> ${extracted.paid_at || "—"}`,
+      `• <b>ማጣቀሻ ቁጥር:</b> <code>${normalizedRef || "—"}</code>`,
+    ]
+    : [
+      "🧾 <b>Receipt Extracted</b>",
+      `• <b>From:</b> ${extracted.sender_name || "—"}${matchedCustomerName ? ` (✓ ${matchedCustomerName})` : ""}`,
+      `• <b>To:</b> ${extracted.receiver_name || "—"} ${extracted.receiver_account || ""}${matchedImporterName ? ` (✓ ${matchedImporterName})` : ""}`,
+      `• <b>Amount:</b> <b>${amountText}</b>`,
+      `• <b>Channel:</b> ${extracted.channel.toUpperCase()}`,
+      `• <b>Date/Time:</b> ${extracted.paid_at || "—"}`,
+      `• <b>Ref No.:</b> <code>${normalizedRef || "—"}</code>`,
+    ];
+
+  if (riskFlags.length > 0) {
+    const label = isAm ? "⚠️ <b>ማስጠንቀቂያ:</b>" : "⚠️ <b>Risk Flags:</b>";
+    lines.push("", `${label} ${riskFlags.join(", ")}`);
+  }
+
+  if (requiresAdmin) {
+    lines.push(
+      "",
+      isAm
+        ? "🔒 <b>አስተዳዳሪ (Admin) ማረጋገጫ ያስፈልጋል</b> — ወደ መተግበሪያው ማረጋገጫ ዝርዝር ተልኳል።"
+        : "🔒 <b>Admin approval required</b> — queued in the app Approvals tab.",
+    );
+  }
+
+  return lines.join("\n");
+}
+
+async function sendTelegramMessage(
+  chatId: number,
+  text: string,
+  replyMarkup?: Record<string, unknown>,
+) {
+  await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      reply_markup: replyMarkup,
+    }),
+  });
+}
+
+async function answerCallback(callbackId: string, text: string, showAlert = false) {
+  await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      callback_query_id: callbackId,
+      text,
+      show_alert: showAlert,
+    }),
+  });
+}
+
+async function editTelegramButtons(chatId: number, messageId: number, appendText: string) {
+  await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chat_id: chatId,
+      reply_to_message_id: messageId,
+      text: appendText,
+      parse_mode: "HTML",
+    }),
+  });
+}

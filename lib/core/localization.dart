@@ -234,4 +234,76 @@ class AppStrings {
     'Balances will automatically recalculate after deleting.',
     'ከተሰረዘ በኋላ ቀሪ ሂሳቡ በራስ-ሰር ይስተካከላል።',
   );
+
+  // Phase 1.5 — Approvals, Telegram Receipts & Multi-Admin
+  String get navApprovals => _t('Approvals', 'ማረጋገጫ');
+  String get approvalsTitle => _t('Receipt Approvals', 'የደረሰኝ ማረጋገጫዎች');
+  String get approvalsSubtitle => _t(
+    'Telegram OCR queue · Human approval required',
+    'ከቴሌግራም የመጡ ደረሰኞች · ማረጋገጫ ያስፈልጋል',
+  );
+  String get receiptFrom => _t('Sender', 'ላኪ');
+  String get receiptTo => _t('Receiver', 'ተቀባይ');
+  String get receiptDateTime => _t('Paid At', 'የተከፈለበት ቀን/ሰዓት');
+  String get receiptRef => _t('Ref No.', 'ማጣቀሻ');
+  String get receiptConfidence => _t('OCR Match', 'ንባብ እርግጠኝነት');
+  String get approveAndRecord => _t('Approve & Record', 'አረጋግጥና መዝግብ');
+  String get reject => _t('Reject', 'ውድቅ አድርግ');
+  String get receiptApproved => _t('Receipt approved & added to ledger', 'ደረሰኙ ጸድቆ ተመዝግቧል');
+  String get receiptRejected => _t('Receipt rejected', 'ደረሰኙ ውድቅ ተደርጓል');
+  String get noPendingReceipts => _t('No receipts waiting for approval', 'ማረጋገጫ የሚጠብቅ ደረሰኝ የለም');
+  String get adminRequiredBadge => _t('Admin Only', 'አስተዳዳሪ ብቻ');
+  String get adminRequiredNotice => _t(
+    'Exceeds your approval limit or has a risk flag. Ask an Admin to approve.',
+    'ከእርስዎ የማረጋገጫ ገደብ በላይ ነው ወይም ማስጠንቀቂያ አለው። አስተዳዳሪ ማረጋገጥ አለበት።',
+  );
+  String get duplicateRefBlocked => _t(
+    'Duplicate reference number already exists in ledger!',
+    'ይህ የማጣቀሻ ቁጥር ቀደም ብሎ ተመዝግቧል!',
+  );
+  String get teamTitle => _t('Team & Approval Limits', 'ቡድን እና የማረጋገጫ ገደብ');
+  String get teamSubtitle => _t(
+    'Multiple Admins · Employee ETB limits · Telegram IDs',
+    'ብዙ አስተዳዳሪዎች · የሰራተኛ ገደብ · ቴሌግራም መለያ',
+  );
+  String get defaultLimitLabel => _t('Default Employee Limit (ETB)', 'መደበኛ የሰራተኛ ገደብ (ብር)');
+  String get roleAdmin => _t('Admin', 'አስተዳዳሪ');
+  String get roleEmployee => _t('Employee', 'ሰራተኛ');
+  String get unlimitedApproval => _t('Unlimited (Admin)', 'ያልተገደበ (አስተዳዳሪ)');
+  String limitLabel(String formatted) => _t('Limit: $formatted', 'ገደብ: $formatted');
+  String get activeUserBanner => _t('Acting As', 'አሁን የገቡት እንደ');
+  String get addTeamMember => _t('Add Team Member', 'አባል ጨምር');
+  String get telegramIdLabel => _t('Telegram User ID', 'የቴሌግራም መለያ (ID)');
+  String get customLimitLabel => _t('Custom Limit (optional)', 'የግል ገደብ (አማራጭ)');
+  String get memberSaved => _t('Team member saved', 'የቡድን አባል ተቀምጧል');
+  String get cloudStatusTitle => _t('Cloud & Telegram Bot', 'ክላውድ እና ቴሌግራም ቦት');
+  String get cloudConnected => _t('Supabase connected · Live multi-device sync', 'Supabase ተገናኝቷል · ቀጥታ ስምምነት');
+  String get cloudDemoMode => _t(
+    'Local demo mode · Connect Supabase keys to enable live multi-phone sync & Telegram bot',
+    'የሙከራ ሞድ · በብዙ ስልኮች እና ቴሌግራም ለመጠቀም Supabase ያገናኙ',
+  );
+  String get statusApprovedLabel => _t('Approved', 'ጸድቋል');
+  String get statusRejectedLabel => _t('Rejected', 'ውድቅ');
+  String get statusPendingReview => _t('Needs Approval', 'ማረጋገጫ ይፈልጋል');
+
+  String riskFlagLabel(String code) {
+    switch (code) {
+      case 'duplicate_ref':
+        return _t('Duplicate Ref', 'ተደጋጋሚ ማጣቀሻ');
+      case 'duplicate_image':
+        return _t('Duplicate Image', 'ተደጋጋሚ ፎቶ');
+      case 'receiver_mismatch':
+        return _t('Receiver Mismatch', 'ተቀባይ አልተዛመደም');
+      case 'exceeds_limit':
+        return _t('Over Limit', 'ከገደብ በላይ');
+      case 'old_receipt':
+        return _t('>24h Old', 'ከ24 ሰዓት በላይ');
+      case 'future_timestamp':
+        return _t('Future Date', 'የወደፊት ቀን');
+      case 'missing_timestamp':
+        return _t('No Date/Time', 'ቀን የለም');
+      default:
+        return code;
+    }
+  }
 }
