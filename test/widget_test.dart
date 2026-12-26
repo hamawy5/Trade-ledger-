@@ -1,0 +1,177 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:trade_ledger/data/ledger_repository.dart';
+import 'package:trade_ledger/main.dart';
+import 'package:trade_ledger/models/ledger_models.dart';
+import 'package:trade_ledger/state/ledger_controller.dart';
+
+void main() {
+  group('3-Party Debt Engine Accounting', () {
+    late LedgerController controller;
+
+    setUp(() async {
+      final emptySnapshot = LedgerSnapshot(
+        contacts: [
+          Contact(
+            id: 'imp_1',
+            name: 'Importer A',
+            role: ContactRole.importer,
+            phone: '+251911000001',
+            createdAt: DateTime(2026, 1, 1),
+          ),
+          Contact(
+            id: 'cust_1',
+            name: 'Customer B',
+            role: ContactRole.customer,
+            phone: '+251911000002',
+            createdAt: DateTime(2026, 1, 1),
+          ),
+        ],
+        entries: [
+          LedgerEntry(
+            id: 'e_imp',
+            type: LedgerEntryType.importerIntake,
+            contactId: 'imp_1',
+            itemSummary: 'Cement 100 bags',
+            amount: 100000,
+            issueDate: DateTime(2026, 12, 1),
+            dueDate: DateTime(2026, 12, 15),
+          ),
+          LedgerEntry(
+            id: 'e_cust',
+            type: LedgerEntryType.customerSale,
+            contactId: 'cust_1',
+            linkedImporterId: 'imp_1',
+            itemSummary: 'Cement 100 bags',
+            amount: 112000,
+            issueDate: DateTime(2026, 12, 2),
+            dueDate: DateTime(2026, 12, 16),
+          ),
+        ],
+        payments: const [],
+        settings: const BusinessSettings(
+          businessName: 'Test Trade',
+          openingCash: 20000,
+        ),
+      );
+
+      controller = LedgerController(MemoryLedgerRepository(emptySnapshot));
+      await controller.init();
+    });
+
+    test('Pending direct-to-importer transfer does not reduce settled balances',
+        () async {
+      await controller.addPayment(
+        type: PaymentType.directToImporter,
+        amount: 100000,
+        customerId: 'cust_1',
+        importerId: 'imp_1',
+        channel: PaymentChannel.cbe,
+        referenceNo: 'FT12345',
+        verificationStatus: VerificationStatus.pending,
+        date: DateTime(2026, 12, 5),
+      );
+
+      expect(controller.totalReceivable, 112000);
+      expect(controller.totalPayable, 100000);
+      expect(controller.cashOnHand, 20000);
+      expect(controller.pendingPassThroughTotal, 100000);
+      expect(
+        controller.customerBalances.first.projectedBalance,
+        12000,
+      );
+      expect(
+        controller.importerBalances.first.projectedBalance,
+        0,
+      );
+    });
+
+    test('Confirmed direct-to-importer lowers both debts and keeps cash flat',
+        () async {
+      await controller.addPayment(
+        type: PaymentType.directToImporter,
+        amount: 100000,
+        customerId: 'cust_1',
+        importerId: 'imp_1',
+        channel: PaymentChannel.cbe,
+        referenceNo: 'FT99999',
+        verificationStatus: VerificationStatus.pending,
+        date: DateTime(2026, 12, 5),
+      );
+
+      final payId = controller.payments.first.id;
+      await controller.updateVerificationStatus(
+        payId,
+        VerificationStatus.confirmed,
+      );
+
+      expect(controller.totalReceivable, 12000);
+      expect(controller.totalPayable, 0);
+      expect(controller.cashOnHand, 20000); // unchanged!
+      expect(controller.pendingPassThroughTotal, 0);
+    });
+
+    test('Customer paid to me and trader paid importer adjust cash accurately',
+        () async {
+      // Customer pays remaining margin (12,000) directly to trader
+      await controller.addPayment(
+        type: PaymentType.customerToTrader,
+        amount: 12000,
+        customerId: 'cust_1',
+        channel: PaymentChannel.telebirr,
+        verificationStatus: VerificationStatus.confirmed,
+        date: DateTime(2026, 12, 6),
+      );
+
+      expect(controller.totalReceivable, 100000);
+      expect(controller.totalPayable, 100000);
+      expect(controller.cashOnHand, 32000); // 20,000 + 12,000
+
+      // Trader pays importer 15,000 from own cash
+      await controller.addPayment(
+        type: PaymentType.traderToImporter,
+        amount: 15000,
+        importerId: 'imp_1',
+        channel: PaymentChannel.cash,
+        verificationStatus: VerificationStatus.confirmed,
+        date: DateTime(2026, 12, 7),
+      );
+
+      expect(controller.totalPayable, 85000);
+      expect(controller.cashOnHand, 17000); // 32,000 - 15,000
+    });
+
+    test('Disputed pass-through transfer never reduces official debt', () async {
+      await controller.addPayment(
+        type: PaymentType.directToImporter,
+        amount: 50000,
+        customerId: 'cust_1',
+        importerId: 'imp_1',
+        channel: PaymentChannel.awash,
+        verificationStatus: VerificationStatus.disputed,
+        date: DateTime(2026, 12, 8),
+      );
+
+      expect(controller.totalReceivable, 112000);
+      expect(controller.totalPayable, 100000);
+      expect(controller.disputedPassThroughs.length, 1);
+    });
+  });
+
+  testWidgets('TradeLedger boots and toggles EN <-> Amharic', (tester) async {
+    await tester.pumpWidget(
+      TradeLedgerApp(repository: MemoryLedgerRepository()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Customers Owe You'), findsOneWidget);
+    expect(find.text('You Owe Importers'), findsOneWidget);
+    expect(find.text('አማ'), findsOneWidget);
+
+    await tester.tap(find.text('አማ'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ደንበኞች የሚከፍሉዎት'), findsOneWidget);
+    expect(find.text('ለአስመጪዎች የሚከፍሉት'), findsOneWidget);
+    expect(find.text('EN'), findsOneWidget);
+  });
+}

@@ -1,0 +1,237 @@
+import '../models/ledger_models.dart';
+
+/// Bilingual dictionary for instant English ↔ አማርኛ (Amharic) switching.
+/// Structured cleanly so it can be migrated to ARB/gen-l10n if needed later.
+class AppStrings {
+  const AppStrings(this.lang);
+
+  final AppLanguage lang;
+
+  bool get isAm => lang == AppLanguage.am;
+
+  String _t(String en, String am) => isAm ? am : en;
+
+  // Brand & Navigation
+  String get appName => _t('TradeLedger', 'ትሬድሌጀር');
+  String get navHome => _t('Home', 'መነሻ');
+  String get navLedger => _t('Ledger', 'እዳዎች');
+  String get navContacts => _t('Contacts', 'ሰዎች');
+  String get navSettings => _t('Settings', 'ቅንብሮች');
+  String get languageToggle => isAm ? 'EN' : 'አማ';
+
+  // Common Actions
+  String get cancel => _t('Cancel', 'ሰርዝ');
+  String get save => _t('Save', 'አስቀምጥ');
+  String get add => _t('Add', 'ጨምር');
+  String get edit => _t('Edit', 'አርትዕ');
+  String get delete => _t('Delete', 'ሰርዝ');
+  String get confirm => _t('Confirm', 'አረጋግጥ');
+  String get dispute => _t('Dispute', 'ተቃወም / ችግር');
+  String get reopenPending => _t('Set Pending', 'በመጠበቅ ላይ');
+  String get copy => _t('Copy', 'ቅዳ');
+  String get copied => _t('Copied to clipboard', 'ተቀድቷል');
+  String get seeAll => _t('See all', 'ሁሉንም እይ');
+  String get searchHint => _t('Search name, phone, item, ref...', 'ስም፣ ስልክ፣ እቃ ወይም ማጣቀሻ ፈልግ...');
+  String get quickEntry => _t('Quick Entry', 'ፈጣን መዝገብ');
+
+  // Home Overview
+  String get overviewSubtitle => _t('3-Party Debt & Cash Overview', 'የ3-ወገን እዳ እና የገንዘብ ሁኔታ');
+  String get customersOweYou => _t('Customers Owe You', 'ደንበኞች የሚከፍሉዎት');
+  String get youOweImporters => _t('You Owe Importers', 'ለአስመጪዎች የሚከፍሉት');
+  String get cashOnHand => _t('Cash on Hand', 'በእጅዎ ያለ ገንዘብ');
+  String get pendingChecks => _t('Pending Verifications', 'ማረጋገጫ የሚጠብቁ');
+  String get netSpread => _t('Net Position', 'የተጣራ ቀሪ');
+  String get netSpreadHint => _t('Receivable − Payable', 'የሚከፈልዎት − የሚከፍሉት');
+  String get quickActions => _t('Quick Actions', 'ፈጣን ተግባራት');
+  String get actionRecordPayment => _t('Record Payment', 'ክፍያ መዝግብ');
+  String get actionDirectTransfer => _t('Direct to Importer', 'ቀጥታ ለአስመጪ');
+  String get actionCreditSale => _t('Credit Sale', 'በእዳ ሽያጭ');
+  String get actionStockCredit => _t('Receive Goods', 'እቃ ተቀበል (በእዳ)');
+  String get needsConfirmation => _t('Transfers Waiting Confirmation', 'ማረጋገጫ የሚጠብቁ ዝውውሮች');
+  String get overdueFollowUp => _t('Overdue Follow-Ups', 'የዘገዩ እዳዎች');
+  String get recentActivity => _t('Recent Activity', 'የቅርብ እንቅስቃሴ');
+  String get allCaughtUp => _t('No overdue debts right now', 'የዘገየ እዳ የለም');
+  String get noPendingTransfers => _t('All direct transfers are verified', 'ሁሉም ቀጥታ ዝውውሮች ተረጋግጠዋል');
+  String get demoBanner => _t('Sample data loaded · Clear anytime in Settings', 'የሙከራ መረጃ ተጭኗል · በቅንብሮች መሰረዝ ይችላሉ');
+
+  // Ledger Tabs & Statuses
+  String get tabCustomers => _t('Customers', 'ደንበኞች');
+  String get tabImporters => _t('Importers', 'አስመጪዎች');
+  String get tabPassThrough => _t('Transfers', 'ዝውውር');
+  String get filterAll => _t('All', 'ሁሉም');
+  String get filterActive => _t('Active', 'ያልተዘጋ');
+  String get filterOverdue => _t('Overdue', 'የዘገየ');
+  String get filterSettled => _t('Settled', 'የተዘጋ');
+  String get filterPending => _t('Pending', 'በመጠበቅ ላይ');
+  String get filterConfirmed => _t('Confirmed', 'ተረጋግጧል');
+  String get filterDisputed => _t('Disputed', 'ችግር አለበት');
+
+  String get statusPending => _t('Pending Confirmation', 'ማረጋገጫ በመጠበቅ ላይ');
+  String get statusConfirmed => _t('Confirmed', 'ተረጋግጧል');
+  String get statusDisputed => _t('Disputed', 'ችግር አለበት');
+  String get statusOverdue => _t('Overdue', 'የዘገየ');
+  String get statusSettled => _t('Settled', 'ተዘግቷል');
+  String get statusActive => _t('Active', 'በመካሄድ ላይ');
+  String daysOverdue(int days) => _t('${days}d overdue', '$days ቀን ዘግይቷል');
+  String pendingAmount(String formatted) => _t('$formatted pending verify', '$formatted ማረጋገጫ ይጠብቃል');
+  String get expectedAfterConfirm => _t('After confirmation', 'ከተረጋገጠ በኋላ');
+
+  // Payment Types (3-Party Engine)
+  String get payDirectToImporter => _t('Direct to Importer', 'ቀጥታ ለአስመጪ');
+  String get payDirectDesc => _t(
+    'Customer sends straight to Importer (0 change to your cash)',
+    'ደንበኛው ቀጥታ ለአስመጪ ይልካል (በእጅዎ ገንዘብ አይቀይርም)',
+  );
+  String get payCustomerToMe => _t('Paid to Me', 'በቀጥታ የተቀበልኩት');
+  String get payCustomerToMeDesc => _t(
+    'Customer pays you directly (+ increases your cash)',
+    'ደንበኛው ለእርስዎ ይከፍላል (+ በእጅዎ ገንዘብ ይጨምራል)',
+  );
+  String get payMeToImporter => _t('I Pay Importer', 'ለአስመጪ የከፈልኩት');
+  String get payMeToImporterDesc => _t(
+    'You pay importer from your cash/bank (− decreases cash)',
+    'ከእርስዎ ገንዘብ ለአስመጪ ይከፍላሉ (− ገንዘብ ይቀንሳል)',
+  );
+
+  String paymentTypeLabel(PaymentType type) {
+    switch (type) {
+      case PaymentType.directToImporter:
+        return payDirectToImporter;
+      case PaymentType.customerToTrader:
+        return payCustomerToMe;
+      case PaymentType.traderToImporter:
+        return payMeToImporter;
+    }
+  }
+
+  String channelLabel(PaymentChannel channel) {
+    switch (channel) {
+      case PaymentChannel.cbe:
+        return 'CBE';
+      case PaymentChannel.telebirr:
+        return 'Telebirr';
+      case PaymentChannel.awash:
+        return 'Awash';
+      case PaymentChannel.abyssinia:
+        return 'Abyssinia';
+      case PaymentChannel.cash:
+        return _t('Cash', 'ጥሬ ገንዘብ');
+      case PaymentChannel.other:
+        return _t('Other', 'ሌላ');
+    }
+  }
+
+  String roleLabel(ContactRole role) {
+    switch (role) {
+      case ContactRole.customer:
+        return _t('Customer', 'ደንበኛ');
+      case ContactRole.importer:
+        return _t('Importer', 'አስመጪ');
+      case ContactRole.both:
+        return _t('Both', 'ሁለቱም');
+    }
+  }
+
+  String entryTypeLabel(LedgerEntryType type) {
+    switch (type) {
+      case LedgerEntryType.importerIntake:
+        return _t('Goods from Importer', 'ከአስመጪ የተወሰደ እቃ');
+      case LedgerEntryType.customerSale:
+        return _t('Credit Sale', 'በእዳ የተሸጠ እቃ');
+    }
+  }
+
+  // Forms
+  String get fieldCustomer => _t('Customer', 'ደንበኛ');
+  String get fieldImporter => _t('Importer', 'አስመጪ');
+  String get fieldAmount => _t('Amount (ETB)', 'መጠን (ብር)');
+  String get fieldChannel => _t('Payment Channel', 'የክፍያ መንገድ');
+  String get fieldReference => _t('Reference / Receipt No.', 'የማጣቀሻ / ደረሰኝ ቁጥር');
+  String get fieldDate => _t('Date', 'ቀን');
+  String get fieldDueDate => _t('Due Date', 'የመክፈያ ቀን');
+  String get fieldNote => _t('Note (optional)', 'ማስታወሻ (አማራጭ)');
+  String get fieldItem => _t('Goods / Item Summary', 'የእቃው ዝርዝር');
+  String get fieldLinkedImporter => _t('Source Importer (optional)', 'የእቃው አስመጪ (አማራጭ)');
+  String get fieldName => _t('Full Name / Business', 'ሙሉ ስም / ድርጅት');
+  String get fieldRole => _t('Contact Type', 'የግንኙነት አይነት');
+  String get fieldPhone => _t('Phone Number', 'ስልክ ቁጥር');
+  String get fieldAddress => _t('Location / Market', 'አድራሻ / ገበያ');
+  String get fieldCreditLimit => _t('Credit Limit (ETB)', 'የእዳ ገደብ (ብር)');
+  String get fieldBankInfo => _t('Bank / Telebirr Details', 'የባንክ / ቴሌብር መረጃ');
+  String get markAlreadyConfirmed => _t('Importer already confirmed receipt', 'አስመጪው መቀበሉን አረጋግጧል');
+  String get balanceImpactPreview => _t('Balance Impact', 'የሂሳብ ተጽዕኖ');
+  String get noChangeToCash => _t('Cash unchanged (0 ETB)', 'በእጅዎ ገንዘብ አይቀየርም (0 ብር)');
+  String get requiredField => _t('Required', 'የግድ መሞላት አለበት');
+  String get invalidAmount => _t('Enter a valid amount', 'ትክክለኛ መጠን ያስገቡ');
+  String get paymentSaved => _t('Payment recorded', 'ክፍያው ተመዝግቧል');
+  String get debtSaved => _t('Credit entry recorded', 'እዳው ተመዝግቧል');
+  String get contactSaved => _t('Contact saved', 'መረጃው ተቀምጧል');
+  String get statusUpdated => _t('Verification status updated', 'የማረጋገጫ ሁኔታ ተቀይሯል');
+  String get addCustomerFirst => _t('Add a customer first', 'መጀመሪያ ደንበኛ ይጨምሩ');
+  String get addImporterFirst => _t('Add an importer first', 'መጀመሪያ አስመጪ ይጨምሩ');
+
+  // Contact Detail & Statement
+  String get totalCharged => _t('Total Goods', 'ጠቅላላ እቃ');
+  String get totalConfirmed => _t('Confirmed Paid', 'የተረጋገጠ ክፍያ');
+  String get remainingBalance => _t('Remaining Balance', 'ቀሪ እዳ');
+  String get creditUsage => _t('Credit Limit Usage', 'የእዳ ገደብ አጠቃቀም');
+  String get timeline => _t('Transaction Timeline', 'የግብይት ታሪክ');
+  String get shareStatement => _t('Statement', 'መግለጫ');
+  String get statementTitle => _t('Account Statement', 'የሂሳብ መግለጫ');
+  String get reminderMessage => _t('Reminder Message', 'የማስታወሻ መልእክት');
+  String get copyStatement => _t('Copy Statement', 'መግለጫ ቅዳ');
+  String get copyReminder => _t('Copy Reminder', 'ማስታወሻ ቅዳ');
+  String get noTransactionsYet => _t('No transactions recorded yet', 'እስካሁን ግብይት አልተመዘገበም');
+  String get noContactsMatch => _t('No contacts match your filter', 'ከፍለጋዎ ጋር የሚዛመድ ሰው የለም');
+  String get noTransfersMatch => _t('No pass-through transfers found', 'ቀጥታ ዝውውር አልተገኘም');
+
+  // Contacts
+  String get addContact => _t('Add Contact', 'ሰው ጨምር');
+  String get editContact => _t('Edit Contact', 'መረጃ አርትዕ');
+  String get receivablesShort => _t('Receivable', 'የሚከፈልዎት');
+  String get payablesShort => _t('Payable', 'የሚከፍሉት');
+
+  // Settings
+  String get settingsBusiness => _t('Business Profile', 'የንግድ መረጃ');
+  String get businessName => _t('Business Name', 'የንግድ ስም');
+  String get languageLabel => _t('Language / ቋንቋ', 'ቋንቋ / Language');
+  String get defaultCreditDays => _t('Default Credit Period (days)', 'መደበኛ የእዳ ጊዜ (ቀናት)');
+  String get openingCash => _t('Opening Cash Balance (ETB)', 'መነሻ በእጅ ያለ ገንዘብ (ብር)');
+  String get settingsData => _t('Local Data & Backup', 'የመረጃ ጥበቃ እና ምትኬ');
+  String get exportJson => _t('Copy JSON Backup', 'JSON ምትኬ ቅዳ');
+  String get exportJsonDesc => _t('Copy all local records to save safely or restore later', 'ሁሉንም መረጃዎች በደህንነት ለማስቀመጥ ይቅዱ');
+  String get restoreDemo => _t('Load Demo Data', 'የሙከራ መረጃ ጫን');
+  String get restoreDemoDesc => _t('Replace with sample Ethiopian trading records', 'በምሳሌ የኢትዮጵያ የንግድ መረጃ ይተካ');
+  String get clearAllData => _t('Clear All & Start Fresh', 'ሁሉንም ሰርዝ እና አዲስ ጀምር');
+  String get clearAllDesc => _t('Remove all contacts, debts, and payments permanently', 'ሁሉንም ሰዎች፣ እዳዎች እና ክፍያዎች ያጥፋ');
+  String get confirmClearTitle => _t('Start Fresh?', 'ሁሉንም መሰረዝ ይፈልጋሉ?');
+  String get confirmClearBody => _t(
+    'This deletes all current contacts, credit entries, and payments on this device.',
+    'በዚህ ስልክ ላይ ያሉትን ሁሉንም ሰዎች፣ እዳዎች እና ክፍያዎች ይሰርዛል።',
+  );
+  String get confirmDemoTitle => _t('Load Sample Data?', 'የሙከራ መረጃ ይጫን?');
+  String get confirmDemoBody => _t(
+    'This replaces your current data with realistic demo importers, customers, and 3-party transfers.',
+    'አሁን ያለዎትን መረጃ በምሳሌ አስመጪዎች፣ ደንበኞች እና ቀጥታ ዝውውሮች ይተካል።',
+  );
+  String get roadmapTitle => _t('Upcoming Phases', 'ቀጣይ ደረጃዎች');
+  String get phase1Done => _t('Phase 1 · Active — 3-Party Debt, Cash & Contacts', 'ደረጃ 1 · ዝግጁ — የ3-ወገን እዳ፣ ገንዘብ እና ሰዎች');
+  String get phase2Next => _t('Phase 2 · Next — New Stock, Finished Items & Sales', 'ደረጃ 2 · ቀጣይ — አዲስ እቃ፣ ያለቀ እቃ እና ሽያጭ');
+  String get phase3Later => _t('Phase 3 · Later — Trending Analytics, Expenses & Cloud', 'ደረጃ 3 · በኋላ — ተፈላጊ እቃዎች፣ ወጪ እና ክላውድ');
+  String get backupCopied => _t('JSON backup copied to clipboard', 'የJSON ምትኬ ተቀድቷል');
+  String get demoLoaded => _t('Demo data loaded', 'የሙከራ መረጃ ተጭኗል');
+  String get dataCleared => _t('All records cleared', 'ሁሉም መረጃ ተሰርዟል');
+  String get settingsSaved => _t('Settings saved', 'ቅንብሮች ተቀምጠዋል');
+
+  // Record Debt Sheet
+  String get recordCreditTitle => _t('Record Credit Entry', 'አዲስ እዳ መዝግብ');
+  String get creditSaleTab => _t('Credit Sale', 'በእዳ ሽያጭ');
+  String get importerIntakeTab => _t('From Importer', 'ከአስመጪ እቃ');
+
+  // Validation / Deletion
+  String get deleteEntryTitle => _t('Delete transaction?', 'ይህ ግብይት ይሰረዝ?');
+  String get deleteEntryBody => _t(
+    'Balances will automatically recalculate after deleting.',
+    'ከተሰረዘ በኋላ ቀሪ ሂሳቡ በራስ-ሰር ይስተካከላል።',
+  );
+}

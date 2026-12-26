@@ -1,0 +1,538 @@
+import 'package:flutter/foundation.dart';
+
+import '../data/demo_data.dart';
+import '../data/ledger_repository.dart';
+import '../core/formatters.dart';
+import '../core/localization.dart';
+import '../models/ledger_models.dart';
+
+class LedgerController extends ChangeNotifier {
+  LedgerController(this._repository);
+
+  final LedgerRepository _repository;
+
+  bool _loaded = false;
+  bool get isLoaded => _loaded;
+
+  List<Contact> _contacts = [];
+  List<LedgerEntry> _entries = [];
+  List<PaymentRecord> _payments = [];
+  BusinessSettings _settings = const BusinessSettings();
+  bool _isDemoData = false;
+
+  List<Contact> get contacts => List.unmodifiable(_contacts);
+  List<LedgerEntry> get entries => List.unmodifiable(_entries);
+  List<PaymentRecord> get payments => List.unmodifiable(_payments);
+  BusinessSettings get settings => _settings;
+  AppLanguage get language => _settings.language;
+  AppStrings get strings => AppStrings(_settings.language);
+  bool get isDemoData => _isDemoData;
+
+  List<Contact> get customers =>
+      _contacts.where((c) => c.isCustomer).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  List<Contact> get importers =>
+      _contacts.where((c) => c.isImporter).toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  Future<void> init() async {
+    final snapshot = await _repository.load();
+    _applySnapshot(snapshot);
+    _loaded = true;
+    notifyListeners();
+  }
+
+  void _applySnapshot(LedgerSnapshot snapshot) {
+    _contacts = List<Contact>.from(snapshot.contacts);
+    _entries = List<LedgerEntry>.from(snapshot.entries);
+    _payments = List<PaymentRecord>.from(snapshot.payments);
+    _settings = snapshot.settings;
+    _isDemoData = snapshot.settings.businessName == 'TradeLedger Demo';
+  }
+
+  Future<void> _persist() async {
+    await _repository.save(LedgerSnapshot(
+      contacts: _contacts,
+      entries: _entries,
+      payments: _payments,
+      settings: _settings,
+    ));
+  }
+
+  String _nextId(String prefix) =>
+      '${prefix}_${DateTime.now().microsecondsSinceEpoch}';
+
+  Contact? contactById(String? id) {
+    if (id == null) return null;
+    for (final c in _contacts) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3-Party Accounting Computations (Single Source of Truth)
+  // ---------------------------------------------------------------------------
+
+  double get totalReceivable {
+    return customerBalances.fold(0, (sum, b) => sum + b.balance);
+  }
+
+  double get totalPayable {
+    return importerBalances.fold(0, (sum, b) => sum + b.balance);
+  }
+
+  double get netPosition => totalReceivable - totalPayable;
+
+  /// Cash on Hand = openingCash + (Customer -> Trader) - (Trader -> Importer).
+  /// Direct-to-Importer pass-through transfers NEVER change Cash on Hand.
+  double get cashOnHand {
+    var total = _settings.openingCash;
+    for (final p in _payments) {
+      if (p.verificationStatus != VerificationStatus.confirmed) continue;
+      if (p.type == PaymentType.customerToTrader) {
+        total += p.amount;
+      } else if (p.type == PaymentType.traderToImporter) {
+        total -= p.amount;
+      }
+    }
+    return total;
+  }
+
+  List<PaymentRecord> get passThroughPayments {
+    final list = _payments
+        .where((p) => p.type == PaymentType.directToImporter)
+        .toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+    return list;
+  }
+
+  List<PaymentRecord> get pendingPassThroughs => passThroughPayments
+      .where((p) => p.verificationStatus == VerificationStatus.pending)
+      .toList();
+
+  List<PaymentRecord> get disputedPassThroughs => passThroughPayments
+      .where((p) => p.verificationStatus == VerificationStatus.disputed)
+      .toList();
+
+  double get pendingPassThroughTotal =>
+      pendingPassThroughs.fold(0, (sum, p) => sum + p.amount);
+
+  List<ContactBalance> get customerBalances {
+    final result = customers.map(customerBalanceFor).toList();
+    result.sort((a, b) {
+      if (a.isOverdue != b.isOverdue) return a.isOverdue ? -1 : 1;
+      return b.balance.compareTo(a.balance);
+    });
+    return result;
+  }
+
+  List<ContactBalance> get importerBalances {
+    final result = importers.map(importerBalanceFor).toList();
+    result.sort((a, b) {
+      if (a.isOverdue != b.isOverdue) return a.isOverdue ? -1 : 1;
+      return b.balance.compareTo(a.balance);
+    });
+    return result;
+  }
+
+  List<ContactBalance> get overdueCustomers =>
+      customerBalances.where((b) => b.isOverdue).toList()
+        ..sort((a, b) => b.maxDaysOverdue.compareTo(a.maxDaysOverdue));
+
+  List<ContactBalance> get overdueImporters =>
+      importerBalances.where((b) => b.isOverdue).toList()
+        ..sort((a, b) => b.maxDaysOverdue.compareTo(a.maxDaysOverdue));
+
+  ContactBalance customerBalanceFor(Contact contact) {
+    final relevantEntries = _entries
+        .where((e) =>
+            e.type == LedgerEntryType.customerSale && e.contactId == contact.id)
+        .toList()
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+
+    final relevantPayments = _payments.where((p) =>
+        p.customerId == contact.id &&
+        (p.type == PaymentType.customerToTrader ||
+            p.type == PaymentType.directToImporter));
+
+    return _computeBalance(contact, relevantEntries, relevantPayments);
+  }
+
+  ContactBalance importerBalanceFor(Contact contact) {
+    final relevantEntries = _entries
+        .where((e) =>
+            e.type == LedgerEntryType.importerIntake &&
+            e.contactId == contact.id)
+        .toList()
+      ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+
+    final relevantPayments = _payments.where((p) =>
+        p.importerId == contact.id &&
+        (p.type == PaymentType.traderToImporter ||
+            p.type == PaymentType.directToImporter));
+
+    return _computeBalance(contact, relevantEntries, relevantPayments);
+  }
+
+  ContactBalance _computeBalance(
+    Contact contact,
+    List<LedgerEntry> sortedEntries,
+    Iterable<PaymentRecord> relevantPayments,
+  ) {
+    final totalCharged = sortedEntries.fold<double>(0, (s, e) => s + e.amount);
+    double confirmedPaid = 0;
+    double pendingPassThrough = 0;
+    double disputedPassThrough = 0;
+
+    for (final p in relevantPayments) {
+      if (p.verificationStatus == VerificationStatus.confirmed) {
+        confirmedPaid += p.amount;
+      } else if (p.verificationStatus == VerificationStatus.pending &&
+          p.type == PaymentType.directToImporter) {
+        pendingPassThrough += p.amount;
+      } else if (p.verificationStatus == VerificationStatus.disputed &&
+          p.type == PaymentType.directToImporter) {
+        disputedPassThrough += p.amount;
+      }
+    }
+
+    // FIFO allocation of confirmed payments against entries ordered by dueDate
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    double remainingCredit = confirmedPaid;
+    double overdueAmount = 0;
+    int maxDaysOverdue = 0;
+    DateTime? nextDueDate;
+
+    for (final entry in sortedEntries) {
+      final applied =
+          remainingCredit >= entry.amount ? entry.amount : remainingCredit;
+      remainingCredit -= applied;
+      final unpaid = entry.amount - applied;
+
+      if (unpaid > 0.01) {
+        final dueDay = DateTime(
+          entry.dueDate.year,
+          entry.dueDate.month,
+          entry.dueDate.day,
+        );
+        if (dueDay.isBefore(today)) {
+          overdueAmount += unpaid;
+          final days = today.difference(dueDay).inDays;
+          if (days > maxDaysOverdue) maxDaysOverdue = days;
+        }
+        if (nextDueDate == null || dueDay.isBefore(nextDueDate)) {
+          nextDueDate = dueDay;
+        }
+      }
+    }
+
+    return ContactBalance(
+      contact: contact,
+      totalCharged: totalCharged,
+      confirmedPaid: confirmedPaid,
+      pendingPassThrough: pendingPassThrough,
+      disputedPassThrough: disputedPassThrough,
+      overdueAmount: overdueAmount,
+      maxDaysOverdue: maxDaysOverdue,
+      nextDueDate: nextDueDate,
+      entryCount: sortedEntries.length,
+    );
+  }
+
+  /// Most recent linked importer for a customer (speeds up pass-through form).
+  String? suggestedImporterForCustomer(String customerId) {
+    final sales = _entries
+        .where((e) =>
+            e.type == LedgerEntryType.customerSale &&
+            e.contactId == customerId &&
+            e.linkedImporterId != null)
+        .toList()
+      ..sort((a, b) => b.issueDate.compareTo(a.issueDate));
+    if (sales.isNotEmpty) return sales.first.linkedImporterId;
+    return importers.isNotEmpty ? importers.first.id : null;
+  }
+
+  List<TimelineItem> timelineForContact(String contactId) {
+    final items = <TimelineItem>[];
+    for (final e in _entries.where((e) => e.contactId == contactId)) {
+      items.add(TimelineItem(date: e.issueDate, id: e.id, entry: e));
+    }
+    for (final p in _payments.where(
+      (p) => p.customerId == contactId || p.importerId == contactId,
+    )) {
+      items.add(TimelineItem(date: p.date, id: p.id, payment: p));
+    }
+    items.sort((a, b) => b.date.compareTo(a.date));
+    return items;
+  }
+
+  List<TimelineItem> get recentActivity {
+    final items = <TimelineItem>[
+      ..._entries.map((e) => TimelineItem(date: e.issueDate, id: e.id, entry: e)),
+      ..._payments.map((p) => TimelineItem(date: p.date, id: p.id, payment: p)),
+    ];
+    items.sort((a, b) => b.date.compareTo(a.date));
+    return items.take(8).toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Shareable Statement & Reminder Builders
+  // ---------------------------------------------------------------------------
+
+  String buildStatementText(Contact contact, {required bool isImporterView}) {
+    final s = strings;
+    final bal = isImporterView
+        ? importerBalanceFor(contact)
+        : customerBalanceFor(contact);
+    final lines = <String>[
+      '${_settings.businessName} — ${s.statementTitle}',
+      '${contact.name}${contact.phone.isNotEmpty ? " (${contact.phone})" : ""}',
+      '${s.fieldDate}: ${AppFormatters.shortDate(DateTime.now())}',
+      '────────────────────────',
+      '${s.totalCharged}: ${AppFormatters.etb(bal.totalCharged)}',
+      '${s.totalConfirmed}: ${AppFormatters.etb(bal.confirmedPaid)}',
+    ];
+    if (bal.pendingPassThrough > 0) {
+      lines.add(
+        '${s.statusPending}: ${AppFormatters.etb(bal.pendingPassThrough)}',
+      );
+    }
+    lines
+      ..add('${s.remainingBalance}: ${AppFormatters.etb(bal.balance)}')
+      ..add('────────────────────────');
+
+    final items = timelineForContact(contact.id).take(10).toList();
+    for (final item in items) {
+      final dateStr = AppFormatters.dayMonth(item.date);
+      if (item.entry != null) {
+        final e = item.entry!;
+        lines.add('• $dateStr · ${e.itemSummary}: +${AppFormatters.etb(e.amount)}');
+      } else if (item.payment != null) {
+        final p = item.payment!;
+        final ref = p.referenceNo.isNotEmpty ? ' [${p.referenceNo}]' : '';
+        final statusTag = p.type == PaymentType.directToImporter &&
+                p.verificationStatus != VerificationStatus.confirmed
+            ? ' (${p.verificationStatus == VerificationStatus.pending ? s.filterPending : s.filterDisputed})'
+            : '';
+        lines.add(
+          '• $dateStr · ${s.paymentTypeLabel(p.type)} (${s.channelLabel(p.channel)})$ref: -${AppFormatters.etb(p.amount)}$statusTag',
+        );
+      }
+    }
+    return lines.join('\n');
+  }
+
+  String buildReminderText(Contact contact) {
+    final bal = customerBalanceFor(contact);
+    final amountStr = AppFormatters.etb(bal.balance);
+    if (language == AppLanguage.am) {
+      final dueNote = bal.isOverdue
+          ? ' (${bal.maxDaysOverdue} ቀን ዘግይቷል)'
+          : '';
+      return 'ሰላም ${contact.name}፣ ከ${_settings.businessName} ቀሪ ሂሳብዎ $amountStr$dueNote መሆኑን በአክብሮት እናስታውሳለን። ቀጥታ ለአስመጪ ከላኩ እባክዎ የደረሰኝ ቁጥሩን ያጋሩን። እናመሰግናለን።';
+    }
+    final dueNote =
+        bal.isOverdue ? ' (${bal.maxDaysOverdue} days overdue)' : '';
+    return 'Hello ${contact.name}, polite reminder from ${_settings.businessName} that your remaining balance is $amountStr$dueNote. If you transfer directly to the importer, please share the bank/Telebirr reference number. Thank you!';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mutations (Persisted Immediately)
+  // ---------------------------------------------------------------------------
+
+  Future<void> toggleLanguage() async {
+    final next =
+        _settings.language == AppLanguage.en ? AppLanguage.am : AppLanguage.en;
+    _settings = _settings.copyWith(language: next);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setLanguage(AppLanguage language) async {
+    if (_settings.language == language) return;
+    _settings = _settings.copyWith(language: language);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateSettings({
+    required String businessName,
+    required int defaultCreditDays,
+    required double openingCash,
+  }) async {
+    _settings = _settings.copyWith(
+      businessName: businessName.trim().isEmpty
+          ? 'TradeLedger'
+          : businessName.trim(),
+      defaultCreditDays: defaultCreditDays.clamp(1, 365),
+      openingCash: openingCash,
+    );
+    _isDemoData = _settings.businessName == 'TradeLedger Demo';
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<Contact> addContact({
+    required String name,
+    required ContactRole role,
+    required String phone,
+    String address = '',
+    double creditLimit = 0,
+    String bankInfo = '',
+    String notes = '',
+  }) async {
+    final contact = Contact(
+      id: _nextId('cnt'),
+      name: name.trim(),
+      role: role,
+      phone: phone.trim(),
+      address: address.trim(),
+      creditLimit: creditLimit,
+      bankInfo: bankInfo.trim(),
+      notes: notes.trim(),
+      createdAt: DateTime.now(),
+    );
+    _contacts.add(contact);
+    notifyListeners();
+    await _persist();
+    return contact;
+  }
+
+  Future<void> updateContact(Contact updated) async {
+    final idx = _contacts.indexWhere((c) => c.id == updated.id);
+    if (idx == -1) return;
+    _contacts[idx] = updated;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteContact(String contactId) async {
+    _contacts.removeWhere((c) => c.id == contactId);
+    _entries.removeWhere((e) => e.contactId == contactId);
+    _payments.removeWhere(
+      (p) => p.customerId == contactId || p.importerId == contactId,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addLedgerEntry({
+    required LedgerEntryType type,
+    required String contactId,
+    String? linkedImporterId,
+    required String itemSummary,
+    required double amount,
+    required DateTime issueDate,
+    required DateTime dueDate,
+    String note = '',
+  }) async {
+    final entry = LedgerEntry(
+      id: _nextId('ent'),
+      type: type,
+      contactId: contactId,
+      linkedImporterId: linkedImporterId,
+      itemSummary: itemSummary.trim(),
+      amount: amount,
+      issueDate: issueDate,
+      dueDate: dueDate,
+      note: note.trim(),
+    );
+    _entries.add(entry);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deleteLedgerEntry(String entryId) async {
+    _entries.removeWhere((e) => e.id == entryId);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addPayment({
+    required PaymentType type,
+    required double amount,
+    String? customerId,
+    String? importerId,
+    required PaymentChannel channel,
+    String referenceNo = '',
+    required VerificationStatus verificationStatus,
+    required DateTime date,
+    String note = '',
+  }) async {
+    final payment = PaymentRecord(
+      id: _nextId('pay'),
+      type: type,
+      amount: amount,
+      customerId: type == PaymentType.traderToImporter ? null : customerId,
+      importerId: type == PaymentType.customerToTrader ? null : importerId,
+      channel: channel,
+      referenceNo: referenceNo.trim(),
+      verificationStatus: type == PaymentType.directToImporter
+          ? verificationStatus
+          : VerificationStatus.confirmed,
+      date: date,
+      note: note.trim(),
+    );
+    _payments.add(payment);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> updateVerificationStatus(
+    String paymentId,
+    VerificationStatus status,
+  ) async {
+    final idx = _payments.indexWhere((p) => p.id == paymentId);
+    if (idx == -1) return;
+    _payments[idx] = _payments[idx].copyWith(verificationStatus: status);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> deletePayment(String paymentId) async {
+    _payments.removeWhere((p) => p.id == paymentId);
+    notifyListeners();
+    await _persist();
+  }
+
+  String exportJsonBackup() {
+    return LedgerSnapshot(
+      contacts: _contacts,
+      entries: _entries,
+      payments: _payments,
+      settings: _settings,
+    ).toJsonString();
+  }
+
+  Future<void> loadDemoData() async {
+    final currentLang = _settings.language;
+    final demo = DemoData.createSnapshot();
+    _applySnapshot(LedgerSnapshot(
+      contacts: demo.contacts,
+      entries: demo.entries,
+      payments: demo.payments,
+      settings: demo.settings.copyWith(language: currentLang),
+    ));
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> clearAllData() async {
+    final currentLang = _settings.language;
+    _contacts = [];
+    _entries = [];
+    _payments = [];
+    _settings = BusinessSettings(
+      businessName: 'TradeLedger',
+      language: currentLang,
+      defaultCreditDays: _settings.defaultCreditDays,
+      openingCash: 0,
+    );
+    _isDemoData = false;
+    notifyListeners();
+    await _persist();
+  }
+}
