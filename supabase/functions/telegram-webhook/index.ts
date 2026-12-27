@@ -52,6 +52,9 @@ Deno.serve(async (req) => {
     }
   }
 
+  let replyChatId: number | null = null;
+  let replyIsAm = false;
+
   try {
     const update = await req.json();
 
@@ -64,6 +67,7 @@ Deno.serve(async (req) => {
     if (!msg) return new Response("OK", { status: 200 });
 
     const chatId: number = msg.chat.id;
+    replyChatId = chatId;
     const tgUserId: number = msg.from?.id;
     const text: string = (msg.text ?? "").trim();
 
@@ -82,6 +86,7 @@ Deno.serve(async (req) => {
     }
 
     const isAm = profile.language === "am";
+    replyIsAm = isAm;
 
     if (text.startsWith("/lang")) {
       const nextLang = text.toLowerCase().includes("am") ? "am" : "en";
@@ -128,13 +133,15 @@ Deno.serve(async (req) => {
     const { bytes, mimeType } = await downloadTelegramFile(fileId);
     const sha256 = await computeSha256Hex(bytes);
 
-    // Upload private receipt image to Supabase Storage
+    // Upload private receipt image to Supabase Storage (ensure bucket exists on errors)
     const ext = mimeType.includes("png") ? "png" : "jpg";
     const imagePath = `${profile.business_id}/${Date.now()}_${msg.message_id}.${ext}`;
     const { error: uploadError } = await supabase.storage
       .from("receipts")
       .upload(imagePath, bytes, { contentType: mimeType, upsert: false });
-    if (uploadError) throw uploadError;
+    if (uploadError) {
+      throw new Error(`Storage upload failed: ${uploadError.message}`);
+    }
 
     // Extract fields with Gemini Vision
     const extracted = await extractReceiptWithGemini(bytes, mimeType);
@@ -269,7 +276,9 @@ Deno.serve(async (req) => {
       .select()
       .single();
 
-    if (insertError) throw insertError;
+    if (insertError) {
+      throw new Error(`DB insert failed: ${insertError.message}`);
+    }
 
     const summary = formatReviewMessage({
       extracted,
@@ -303,6 +312,18 @@ Deno.serve(async (req) => {
     return new Response("OK", { status: 200 });
   } catch (err) {
     console.error("telegram-webhook error:", err);
+    if (replyChatId !== null) {
+      const msgText = err instanceof Error ? err.message : String(err);
+      const shortErr = msgText.length > 260
+        ? `${msgText.slice(0, 260)}...`
+        : msgText;
+      await sendTelegramMessage(
+        replyChatId,
+        replyIsAm
+          ? `⚠️ ደረሰኙን ማንበብ አልተቻለም:\n<code>${shortErr}</code>`
+          : `⚠️ Could not read receipt:\n<code>${shortErr}</code>`,
+      ).catch(() => {});
+    }
     return new Response("Error handled", { status: 200 });
   }
 });
@@ -462,37 +483,70 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
   "visual_warnings": ["array of short codes if suspicious: edited_font, cropped_reference, blurry_amount, missing_header"]
 }`;
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: prompt },
-              {
-                inline_data: {
-                  mime_type: mimeType,
-                  data: uint8ToBase64(bytes),
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          response_mime_type: "application/json",
-          temperature: 0.1,
-        },
-      }),
-    },
-  );
+  const modelsToTry = Array.from(new Set([
+    GEMINI_MODEL,
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+  ]));
 
-  const json = await res.json();
-  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+  let json: Record<string, unknown> | null = null;
+  let lastError = "";
+
+  for (const model of modelsToTry) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: mimeType,
+                    data: uint8ToBase64(bytes),
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            response_mime_type: "application/json",
+            temperature: 0.1,
+          },
+        }),
+      },
+    );
+
+    const body = await res.json().catch(() => ({})) as Record<string, unknown>;
+    if (res.ok) {
+      json = body;
+      break;
+    }
+    const errObj = body?.error as { message?: string } | undefined;
+    lastError = `Gemini (${model}) HTTP ${res.status}: ${errObj?.message ?? "unknown error"}`;
+    console.error(lastError);
+    if (res.status !== 404) break;
+  }
+
+  if (!json) {
+    throw new Error(lastError || "Gemini API failed");
+  }
+
+  const candidates = json.candidates as Array<{
+    content?: { parts?: Array<{ text?: string }> };
+  }> | undefined;
+  const rawText = candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+  const cleaned = rawText
+    .replace(/^```json\s*/i, "")
+    .replace(/```\s*$/, "")
+    .trim();
+
+  let parsed: Record<string, unknown> = {};
   try {
-    return JSON.parse(rawText) as ExtractedReceipt;
+    parsed = JSON.parse(cleaned) as Record<string, unknown>;
   } catch {
     return {
       sender_name: "",
@@ -508,6 +562,54 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
       visual_warnings: ["parse_error"],
     };
   }
+
+  const normalizeAmount = (val: unknown): number | null => {
+    if (typeof val === "number" && Number.isFinite(val)) return val;
+    if (typeof val === "string") {
+      const num = Number(val.replace(/[^0-9.-]/g, ""));
+      return Number.isFinite(num) && num > 0 ? num : null;
+    }
+    return null;
+  };
+
+  const normalizeChannel = (val: unknown): ExtractedReceipt["channel"] => {
+    const s = String(val ?? "").toLowerCase();
+    if (s.includes("cbe") || s.includes("commercial")) return "cbe";
+    if (s.includes("telebirr") || s.includes("ethio")) return "telebirr";
+    if (s.includes("awash")) return "awash";
+    if (s.includes("abyssinia") || s.includes("boa")) return "abyssinia";
+    if (s.includes("cash")) return "cash";
+    return "other";
+  };
+
+  const normalizeDate = (val: unknown): string | null => {
+    if (!val || typeof val !== "string" || val === "null") return null;
+    const candidate = val.includes("T") ? val : val.replace(" ", "T");
+    const d = new Date(candidate);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toISOString();
+  };
+
+  const confRaw = Number(parsed.confidence);
+  const confidence = Number.isFinite(confRaw)
+    ? Math.max(0, Math.min(1, confRaw))
+    : 0.5;
+
+  return {
+    sender_name: String(parsed.sender_name ?? ""),
+    receiver_name: String(parsed.receiver_name ?? ""),
+    receiver_account: String(parsed.receiver_account ?? ""),
+    amount: normalizeAmount(parsed.amount),
+    fee_amount: normalizeAmount(parsed.fee_amount) ?? 0,
+    paid_at: normalizeDate(parsed.paid_at),
+    channel: normalizeChannel(parsed.channel),
+    reference_no: String(parsed.reference_no ?? ""),
+    note: String(parsed.note ?? ""),
+    confidence,
+    visual_warnings: Array.isArray(parsed.visual_warnings)
+      ? parsed.visual_warnings.map((x) => String(x))
+      : [],
+  };
 }
 
 function findBestContact(
