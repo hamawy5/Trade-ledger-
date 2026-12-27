@@ -156,12 +156,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   leading: Icon(
                     controller.isCloudSignedIn
                         ? Icons.cloud_done_outlined
-                        : SupabaseConfig.isConfigured
-                            ? Icons.login_rounded
-                            : Icons.cloud_off_outlined,
+                        : controller.lastCloudError != null
+                            ? Icons.error_outline_rounded
+                            : SupabaseConfig.isConfigured
+                                ? Icons.login_rounded
+                                : Icons.cloud_off_outlined,
                     color: controller.isCloudSignedIn
                         ? AppColors.emerald
-                        : AppColors.amber,
+                        : controller.lastCloudError != null
+                            ? AppColors.crimson
+                            : AppColors.amber,
                   ),
                   title: Text(
                     controller.isCloudSignedIn
@@ -172,10 +176,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: Text(
                     controller.isCloudSignedIn
                         ? s.cloudConnected
-                        : s.cloudDemoMode,
+                        : controller.lastCloudError != null
+                            ? 'Cloud error: ${controller.lastCloudError}'
+                            : s.cloudDemoMode,
                     style: const TextStyle(fontSize: 12),
                   ),
-                  trailing: controller.isCloudSignedIn
+                  trailing: SupabaseConfig.isConfigured &&
+                          (controller.isCloudSignedIn ||
+                              controller.lastCloudError != null)
                       ? IconButton(
                           tooltip: s.liveSyncNow,
                           icon: const Icon(Icons.sync_rounded,
@@ -183,8 +191,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           onPressed: () async {
                             await controller.refreshFromCloud();
                             if (!context.mounted) return;
+                            final err = controller.lastCloudError;
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(s.syncedJustNow)),
+                              SnackBar(
+                                backgroundColor:
+                                    err != null ? AppColors.crimson : null,
+                                content: Text(err ?? s.syncedJustNow),
+                              ),
                             );
                           },
                         )
@@ -195,7 +208,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             )
                           : null,
                 ),
-                if (controller.isCloudSignedIn) ...[
+                if (controller.isCloudSignedIn ||
+                    controller.lastCloudError != null) ...[
                   const Divider(indent: 56),
                   ListTile(
                     leading: const Icon(Icons.logout_rounded,

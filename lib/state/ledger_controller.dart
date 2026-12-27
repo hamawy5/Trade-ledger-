@@ -151,13 +151,15 @@ class LedgerController extends ChangeNotifier {
       final res = await SupabaseService.fetchSnapshot();
       if (res != null) {
         _businessId = res.businessId;
+        _lastCloudError = null;
         _applySnapshot(res.snapshot);
         _isDemoData = false;
         await _persist();
         notifyListeners();
       }
-    } catch (_) {
-      // Keep cached offline snapshot intact on temporary network drop
+    } catch (e) {
+      _lastCloudError = e.toString();
+      notifyListeners();
     }
   }
 

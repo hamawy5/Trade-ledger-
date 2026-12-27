@@ -387,12 +387,15 @@ async function handleCallback(cb: Record<string, unknown>) {
 }
 
 async function findProfileByTelegram(tgUserId: number): Promise<ProfileRow | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("profiles")
     .select("*")
     .eq("telegram_user_id", tgUserId)
     .eq("is_active", true)
     .limit(1);
+  if (error) {
+    console.error("findProfileByTelegram error:", error);
+  }
   return data && data.length > 0 ? (data[0] as ProfileRow) : null;
 }
 

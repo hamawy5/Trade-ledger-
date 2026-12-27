@@ -504,7 +504,21 @@ create policy "receipts_bucket_upload" on storage.objects
   );
 
 -- -----------------------------------------------------------------------------
--- 6. Enable Realtime Sync
+-- 6. Explicit Role Grants (Required on newer Supabase projects; RLS enforces isolation)
+-- -----------------------------------------------------------------------------
+
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+grant execute on all functions in schema public to authenticated, service_role;
+
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to authenticated, service_role;
+alter default privileges in schema public
+  grant usage, select on sequences to authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- 7. Enable Realtime Sync
 -- -----------------------------------------------------------------------------
 
 alter publication supabase_realtime add table public.profiles;
