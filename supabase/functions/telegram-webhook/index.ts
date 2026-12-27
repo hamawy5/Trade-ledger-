@@ -614,19 +614,24 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
 
 function findBestContact(
   contacts: Array<{ id: string; name: string; phone: string; bank_info: string }>,
-  haystack: string,
+  haystack: string | undefined | null,
   checkBank = false,
 ) {
-  const norm = haystack.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const safeHaystack = String(haystack ?? "");
+  const norm = safeHaystack.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!norm) return null;
+  const lowerHaystack = safeHaystack.toLowerCase();
   for (const c of contacts) {
-    const bankDigits = (c.bank_info ?? "").replace(/[^0-9]/g, "");
+    const bankDigits = String(c.bank_info ?? "").replace(/[^0-9]/g, "");
     if (checkBank && bankDigits.length >= 6) {
       const tail = bankDigits.slice(-6);
       if (norm.includes(tail)) return c;
     }
-    const nameTokens = c.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
-    if (nameTokens.some((t) => haystack.toLowerCase().includes(t))) {
+    const nameTokens = String(c.name ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 3);
+    if (nameTokens.some((t) => lowerHaystack.includes(t))) {
       return c;
     }
   }
