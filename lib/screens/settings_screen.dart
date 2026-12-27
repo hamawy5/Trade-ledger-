@@ -154,24 +154,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 ListTile(
                   leading: Icon(
-                    SupabaseConfig.isConfigured
+                    controller.isCloudSignedIn
                         ? Icons.cloud_done_outlined
-                        : Icons.cloud_off_outlined,
-                    color: SupabaseConfig.isConfigured
+                        : SupabaseConfig.isConfigured
+                            ? Icons.login_rounded
+                            : Icons.cloud_off_outlined,
+                    color: controller.isCloudSignedIn
                         ? AppColors.emerald
                         : AppColors.amber,
                   ),
                   title: Text(
-                    s.cloudStatusTitle,
+                    controller.isCloudSignedIn
+                        ? '${s.authSignedInAs} · ${controller.activeMember.fullName}'
+                        : s.cloudStatusTitle,
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
-                    SupabaseConfig.isConfigured
+                    controller.isCloudSignedIn
                         ? s.cloudConnected
                         : s.cloudDemoMode,
                     style: const TextStyle(fontSize: 12),
                   ),
+                  trailing: controller.isCloudSignedIn
+                      ? IconButton(
+                          tooltip: s.liveSyncNow,
+                          icon: const Icon(Icons.sync_rounded,
+                              color: AppColors.navy),
+                          onPressed: () async {
+                            await controller.refreshFromCloud();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(s.syncedJustNow)),
+                            );
+                          },
+                        )
+                      : SupabaseConfig.isConfigured
+                          ? TextButton(
+                              onPressed: controller.leaveDemoToAuth,
+                              child: Text(s.authSignIn),
+                            )
+                          : null,
                 ),
+                if (controller.isCloudSignedIn) ...[
+                  const Divider(indent: 56),
+                  ListTile(
+                    leading: const Icon(Icons.logout_rounded,
+                        color: AppColors.crimson),
+                    title: Text(
+                      s.authSignOut,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.crimson,
+                      ),
+                    ),
+                    onTap: controller.signOutToAuth,
+                  ),
+                ],
                 const Divider(indent: 56),
                 ListTile(
                   leading: const Icon(Icons.admin_panel_settings_outlined,

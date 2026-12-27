@@ -306,4 +306,34 @@ class AppStrings {
         return code;
     }
   }
+
+  // Simple Auth & Live Sync
+  String get authSignIn => _t('Sign In', 'ግባ');
+  String get authSignUp => _t('Create Account', 'መለያ ፍጠር');
+  String get authSubtitle => _t(
+    'Sync debts, approvals & Telegram receipts live across phones',
+    'እዳዎችን፣ ማረጋገጫዎችን እና የቴሌግራም ደረሰኞችን በብዙ ስልኮች በቀጥታ ያገናኙ',
+  );
+  String get authIdentifierLabel =>
+      _t('Phone, Username, or Email', 'ስልክ ቁጥር፣ የተጠቃሚ ስም ወይም ኢሜይል');
+  String get authIdentifierHint =>
+      _t('e.g. 0911245810 or abel', 'ለምሳሌ 0911245810 ወይም abel');
+  String get authPasswordLabel => _t('Password', 'የይለፍ ቃል');
+  String get authFullNameLabel => _t('Your Name', 'የእርስዎ ስም');
+  String get authBusinessNameLabel => _t('Business Name', 'የንግድ ስም');
+  String get authPasswordShort =>
+      _t('Password must be at least 6 characters', 'የይለፍ ቃል ቢያንስ 6 ፊደላት መሆን አለበት');
+  String get authIdentifierInvalid =>
+      _t('Enter a valid phone, username, or email', 'ትክክለኛ ስልክ፣ ስም ወይም ኢሜይል ያስገቡ');
+  String get authTryDemo => _t('Explore Demo Mode', 'በሙከራ ሞድ እይ');
+  String get authSignOut => _t('Sign Out', 'ውጣ');
+  String get authSignedInAs => _t('Signed in', 'ገብተዋል');
+  String get authConfirmEmailHint => _t(
+    'Account created! If sign-in asks for confirmation, turn OFF "Confirm email" in Supabase Auth settings.',
+    'መለያው ተፈጥሯል! ማረጋገጫ ከጠየቀ በSupabase Auth ውስጥ "Confirm email" ያጥፉ።',
+  );
+  String get liveSyncNow => _t('Sync Now', 'አሁን አስምር');
+  String get syncedJustNow => _t('Synced with Supabase', 'ከSupabase ጋር ተስማምቷል');
+  String get noAccountYet => _t('New here? Create account', 'አዲስ ነዎት? መለያ ይፍጠሩ');
+  String get alreadyHaveAccount => _t('Have an account? Sign in', 'መለያ አለዎት? ይግቡ');
 }

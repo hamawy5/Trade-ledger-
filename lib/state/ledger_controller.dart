@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../data/demo_data.dart';
-import '../data/ledger_repository.dart';
+import '../core/auth_identifier.dart';
 import '../core/formatters.dart';
 import '../core/localization.dart';
+import '../data/demo_data.dart';
+import '../data/ledger_repository.dart';
+import '../data/supabase_service.dart';
 import '../models/approval_models.dart';
 import '../models/ledger_models.dart';
 
@@ -14,6 +17,22 @@ class LedgerController extends ChangeNotifier {
 
   bool _loaded = false;
   bool get isLoaded => _loaded;
+
+  bool _usingDemoMode = false;
+  bool get usingDemoMode => _usingDemoMode;
+
+  String? _businessId;
+  String? get businessId => _businessId;
+
+  RealtimeChannel? _syncChannel;
+  bool _syncing = false;
+  bool get isSyncing => _syncing;
+
+  bool get isCloudSignedIn =>
+      SupabaseService.isReady && SupabaseService.isSignedIn && _businessId != null;
+
+  bool get needsAuthGate =>
+      SupabaseService.isReady && !SupabaseService.isSignedIn && !_usingDemoMode;
 
   List<Contact> _contacts = [];
   List<LedgerEntry> _entries = [];
@@ -63,7 +82,140 @@ class LedgerController extends ChangeNotifier {
   Future<void> init() async {
     final snapshot = await _repository.load();
     _applySnapshot(snapshot);
+
+    if (SupabaseService.isReady && SupabaseService.isSignedIn) {
+      await _loadFromCloud();
+    }
+
     _loaded = true;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _unsubscribeRealtime();
+    super.dispose();
+  }
+
+  void _unsubscribeRealtime() {
+    if (_syncChannel != null) {
+      _syncChannel!.unsubscribe();
+      _syncChannel = null;
+    }
+  }
+
+  Future<void> _loadFromCloud() async {
+    if (!SupabaseService.isReady || !SupabaseService.isSignedIn) return;
+    _syncing = true;
+    notifyListeners();
+    try {
+      var res = await SupabaseService.fetchSnapshot();
+      if (res == null) {
+        // First sign-in without a profile row -> bootstrap a business
+        await SupabaseService.bootstrapBusiness(
+          businessName: _settings.businessName == 'TradeLedger Demo'
+              ? 'TradeLedger'
+              : _settings.businessName,
+          fullName: 'Owner',
+          language: _settings.language.name,
+        );
+        res = await SupabaseService.fetchSnapshot();
+      }
+      if (res != null) {
+        _businessId = res.businessId;
+        _usingDemoMode = false;
+        _applySnapshot(res.snapshot);
+        _isDemoData = false;
+        await _persist();
+        _unsubscribeRealtime();
+        _syncChannel = SupabaseService.subscribeToBusiness(
+          res.businessId,
+          () => refreshFromCloud(),
+        );
+      }
+    } finally {
+      _syncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshFromCloud() async {
+    if (!SupabaseService.isReady || !SupabaseService.isSignedIn) return;
+    try {
+      final res = await SupabaseService.fetchSnapshot();
+      if (res != null) {
+        _businessId = res.businessId;
+        _applySnapshot(res.snapshot);
+        _isDemoData = false;
+        await _persist();
+        notifyListeners();
+      }
+    } catch (_) {
+      // Keep cached offline snapshot intact on temporary network drop
+    }
+  }
+
+  void enterDemoMode() {
+    _usingDemoMode = true;
+    notifyListeners();
+  }
+
+  void leaveDemoToAuth() {
+    _usingDemoMode = false;
+    notifyListeners();
+  }
+
+  Future<String?> signInWithIdentifier({
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final email = AuthIdentifier.toAuthEmail(identifier);
+      await SupabaseService.signIn(email, password);
+      await _loadFromCloud();
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<String?> signUpWithIdentifier({
+    required String fullName,
+    required String businessName,
+    required String identifier,
+    required String password,
+  }) async {
+    try {
+      final email = AuthIdentifier.toAuthEmail(identifier);
+      final res = await SupabaseService.signUp(email, password);
+      if (res.session == null) {
+        return strings.authConfirmEmailHint;
+      }
+      await SupabaseService.bootstrapBusiness(
+        businessName: businessName.trim().isEmpty
+            ? 'TradeLedger'
+            : businessName.trim(),
+        fullName: fullName.trim().isEmpty ? 'Owner' : fullName.trim(),
+        language: _settings.language.name,
+      );
+      await _loadFromCloud();
+      return null;
+    } on AuthException catch (e) {
+      return e.message;
+    } catch (e) {
+      return e.toString();
+    }
+  }
+
+  Future<void> signOutToAuth() async {
+    _unsubscribeRealtime();
+    _businessId = null;
+    _usingDemoMode = false;
+    if (SupabaseService.isReady) {
+      await SupabaseService.signOut();
+    }
     notifyListeners();
   }
 
@@ -84,7 +236,8 @@ class LedgerController extends ChangeNotifier {
     _receiptSubmissions =
         List<ReceiptSubmission>.from(snapshot.receiptSubmissions);
     _settings = snapshot.settings;
-    _isDemoData = snapshot.settings.businessName == 'TradeLedger Demo';
+    _isDemoData = !isCloudSignedIn &&
+        snapshot.settings.businessName == 'TradeLedger Demo';
   }
 
   Future<void> _persist() async {
@@ -388,6 +541,9 @@ class LedgerController extends ChangeNotifier {
     _settings = _settings.copyWith(language: next);
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateBusiness(_businessId!, _settings);
+    }
   }
 
   Future<void> setLanguage(AppLanguage language) async {
@@ -395,6 +551,9 @@ class LedgerController extends ChangeNotifier {
     _settings = _settings.copyWith(language: language);
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateBusiness(_businessId!, _settings);
+    }
   }
 
   Future<void> updateSettings({
@@ -409,9 +568,13 @@ class LedgerController extends ChangeNotifier {
       defaultCreditDays: defaultCreditDays.clamp(1, 365),
       openingCash: openingCash,
     );
-    _isDemoData = _settings.businessName == 'TradeLedger Demo';
+    _isDemoData = !isCloudSignedIn &&
+        _settings.businessName == 'TradeLedger Demo';
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateBusiness(_businessId!, _settings);
+    }
   }
 
   Future<Contact> addContact({
@@ -423,7 +586,7 @@ class LedgerController extends ChangeNotifier {
     String bankInfo = '',
     String notes = '',
   }) async {
-    final contact = Contact(
+    final draft = Contact(
       id: _nextId('cnt'),
       name: name.trim(),
       role: role,
@@ -434,6 +597,19 @@ class LedgerController extends ChangeNotifier {
       notes: notes.trim(),
       createdAt: DateTime.now(),
     );
+    final contact = isCloudSignedIn
+        ? Contact(
+            id: await SupabaseService.insertContact(_businessId!, draft),
+            name: draft.name,
+            role: draft.role,
+            phone: draft.phone,
+            address: draft.address,
+            creditLimit: draft.creditLimit,
+            bankInfo: draft.bankInfo,
+            notes: draft.notes,
+            createdAt: draft.createdAt,
+          )
+        : draft;
     _contacts.add(contact);
     notifyListeners();
     await _persist();
@@ -446,6 +622,9 @@ class LedgerController extends ChangeNotifier {
     _contacts[idx] = updated;
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateContact(updated);
+    }
   }
 
   Future<void> deleteContact(String contactId) async {
@@ -456,6 +635,9 @@ class LedgerController extends ChangeNotifier {
     );
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.deleteContact(contactId);
+    }
   }
 
   Future<void> addLedgerEntry({
@@ -468,7 +650,7 @@ class LedgerController extends ChangeNotifier {
     required DateTime dueDate,
     String note = '',
   }) async {
-    final entry = LedgerEntry(
+    final draft = LedgerEntry(
       id: _nextId('ent'),
       type: type,
       contactId: contactId,
@@ -479,6 +661,19 @@ class LedgerController extends ChangeNotifier {
       dueDate: dueDate,
       note: note.trim(),
     );
+    final entry = isCloudSignedIn
+        ? LedgerEntry(
+            id: await SupabaseService.insertLedgerEntry(_businessId!, draft),
+            type: draft.type,
+            contactId: draft.contactId,
+            linkedImporterId: draft.linkedImporterId,
+            itemSummary: draft.itemSummary,
+            amount: draft.amount,
+            issueDate: draft.issueDate,
+            dueDate: draft.dueDate,
+            note: draft.note,
+          )
+        : draft;
     _entries.add(entry);
     notifyListeners();
     await _persist();
@@ -488,6 +683,9 @@ class LedgerController extends ChangeNotifier {
     _entries.removeWhere((e) => e.id == entryId);
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.deleteLedgerEntry(entryId);
+    }
   }
 
   Future<void> addPayment({
@@ -501,7 +699,7 @@ class LedgerController extends ChangeNotifier {
     required DateTime date,
     String note = '',
   }) async {
-    final payment = PaymentRecord(
+    final draft = PaymentRecord(
       id: _nextId('pay'),
       type: type,
       amount: amount,
@@ -515,6 +713,20 @@ class LedgerController extends ChangeNotifier {
       date: date,
       note: note.trim(),
     );
+    final payment = isCloudSignedIn
+        ? PaymentRecord(
+            id: await SupabaseService.insertPayment(_businessId!, draft),
+            type: draft.type,
+            amount: draft.amount,
+            customerId: draft.customerId,
+            importerId: draft.importerId,
+            channel: draft.channel,
+            referenceNo: draft.referenceNo,
+            verificationStatus: draft.verificationStatus,
+            date: draft.date,
+            note: draft.note,
+          )
+        : draft;
     _payments.add(payment);
     notifyListeners();
     await _persist();
@@ -529,12 +741,18 @@ class LedgerController extends ChangeNotifier {
     _payments[idx] = _payments[idx].copyWith(verificationStatus: status);
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updatePaymentVerification(paymentId, status);
+    }
   }
 
   Future<void> deletePayment(String paymentId) async {
     _payments.removeWhere((p) => p.id == paymentId);
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.deletePayment(paymentId);
+    }
   }
 
   String exportJsonBackup() {
@@ -606,6 +824,9 @@ class LedgerController extends ChangeNotifier {
     );
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateBusiness(_businessId!, _settings);
+    }
   }
 
   Future<void> addTeamMember({
@@ -633,6 +854,9 @@ class LedgerController extends ChangeNotifier {
     _teamMembers[idx] = updated;
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateProfile(updated);
+    }
   }
 
   /// Approves a Telegram OCR receipt submission and records the payment.
@@ -650,6 +874,28 @@ class LedgerController extends ChangeNotifier {
 
     if (!forceDuplicateOverride && hasDuplicateReference(sub.referenceNo)) {
       return s.duplicateRefBlocked;
+    }
+
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.approveReceiptSubmission(
+          submissionId: sub.id,
+          paymentType: sub.suggestedPaymentType.name,
+          customerId: sub.matchedCustomerId,
+          importerId: sub.matchedImporterId,
+          amount: sub.amount,
+          referenceNo: sub.referenceNo,
+          verificationStatus:
+              sub.suggestedPaymentType == PaymentType.directToImporter
+                  ? 'pending'
+                  : 'confirmed',
+          note: sub.note,
+        );
+        await refreshFromCloud();
+        return null;
+      } on PostgrestException catch (e) {
+        return e.message;
+      }
     }
 
     final paymentType = sub.suggestedPaymentType;
@@ -694,5 +940,8 @@ class LedgerController extends ChangeNotifier {
     );
     notifyListeners();
     await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.rejectReceiptSubmission(submissionId);
+    }
   }
 }

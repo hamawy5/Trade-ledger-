@@ -5,6 +5,7 @@ import 'core/theme.dart';
 import 'data/ledger_repository.dart';
 import 'data/supabase_service.dart';
 import 'screens/app_shell.dart';
+import 'screens/auth_screen.dart';
 import 'state/ledger_controller.dart';
 
 Future<void> main() async {
@@ -37,14 +38,17 @@ class _AppBootstrap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final loaded = context.select<LedgerController, bool>((c) => c.isLoaded);
-    if (!loaded) {
+    final controller = context.watch<LedgerController>();
+    if (!controller.isLoaded) {
       return const Scaffold(
         backgroundColor: AppColors.canvas,
         body: Center(
           child: CircularProgressIndicator(color: AppColors.navy),
         ),
       );
+    }
+    if (controller.needsAuthGate) {
+      return const AuthScreen();
     }
     return const AppShell();
   }
