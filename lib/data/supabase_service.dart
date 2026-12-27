@@ -257,24 +257,35 @@ class SupabaseService {
     String businessId,
     BusinessSettings settings,
   ) async {
-    await client.from('businesses').update({
-      'name': settings.businessName,
-      'language': settings.language.name,
-      'default_credit_days': settings.defaultCreditDays,
-      'opening_cash': settings.openingCash,
-      'default_employee_approval_limit': settings.defaultEmployeeApprovalLimit,
-    }).eq('id', businessId);
+    await client
+        .from('businesses')
+        .update({
+          'name': settings.businessName,
+          'language': settings.language.name,
+          'default_credit_days': settings.defaultCreditDays,
+          'opening_cash': settings.openingCash,
+          'default_employee_approval_limit':
+              settings.defaultEmployeeApprovalLimit,
+        })
+        .eq('id', businessId)
+        .select('id')
+        .single();
   }
 
   static Future<void> updateProfile(TeamMember member) async {
-    await client.from('profiles').update({
-      'full_name': member.fullName,
-      'role': member.role.name,
-      'approval_limit_etb': member.approvalLimitEtb,
-      'telegram_user_id': member.telegramUserId,
-      'language': member.language.name,
-      'is_active': member.isActive,
-    }).eq('id', member.id);
+    await client
+        .from('profiles')
+        .update({
+          'full_name': member.fullName,
+          'role': member.role.name,
+          'approval_limit_etb': member.approvalLimitEtb,
+          'telegram_user_id': member.telegramUserId,
+          'language': member.language.name,
+          'is_active': member.isActive,
+        })
+        .eq('id', member.id)
+        .select('id, telegram_user_id')
+        .single();
   }
 
   static Future<String> insertContact(String businessId, Contact c) async {

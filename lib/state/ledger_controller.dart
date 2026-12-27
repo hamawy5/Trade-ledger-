@@ -104,9 +104,13 @@ class LedgerController extends ChangeNotifier {
     }
   }
 
+  String? _lastCloudError;
+  String? get lastCloudError => _lastCloudError;
+
   Future<void> _loadFromCloud() async {
     if (!SupabaseService.isReady || !SupabaseService.isSignedIn) return;
     _syncing = true;
+    _lastCloudError = null;
     notifyListeners();
     try {
       var res = await SupabaseService.fetchSnapshot();
@@ -133,6 +137,8 @@ class LedgerController extends ChangeNotifier {
           () => refreshFromCloud(),
         );
       }
+    } catch (e) {
+      _lastCloudError = e.toString();
     } finally {
       _syncing = false;
       notifyListeners();
@@ -818,15 +824,24 @@ class LedgerController extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> updateDefaultEmployeeLimit(double limitEtb) async {
-    _settings = _settings.copyWith(
+  Future<String?> updateDefaultEmployeeLimit(double limitEtb) async {
+    final prev = _settings;
+    final next = _settings.copyWith(
       defaultEmployeeApprovalLimit: limitEtb < 0 ? 0 : limitEtb,
     );
+    _settings = next;
     notifyListeners();
-    await _persist();
     if (isCloudSignedIn) {
-      await SupabaseService.updateBusiness(_businessId!, _settings);
+      try {
+        await SupabaseService.updateBusiness(_businessId!, next);
+      } catch (e) {
+        _settings = prev;
+        notifyListeners();
+        return e.toString();
+      }
     }
+    await _persist();
+    return null;
   }
 
   Future<void> addTeamMember({
@@ -848,15 +863,23 @@ class LedgerController extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> updateTeamMember(TeamMember updated) async {
+  Future<String?> updateTeamMember(TeamMember updated) async {
     final idx = _teamMembers.indexWhere((m) => m.id == updated.id);
-    if (idx == -1) return;
+    if (idx == -1) return 'Team member not found';
+    final prev = _teamMembers[idx];
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.updateProfile(updated);
+      } catch (e) {
+        _teamMembers[idx] = prev;
+        notifyListeners();
+        return e.toString();
+      }
+    }
     _teamMembers[idx] = updated;
     notifyListeners();
     await _persist();
-    if (isCloudSignedIn) {
-      await SupabaseService.updateProfile(updated);
-    }
+    return null;
   }
 
   /// Approves a Telegram OCR receipt submission and records the payment.

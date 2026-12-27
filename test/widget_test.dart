@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trade_ledger/core/auth_identifier.dart';
+import 'package:trade_ledger/core/formatters.dart';
 import 'package:trade_ledger/data/ledger_repository.dart';
 import 'package:trade_ledger/main.dart';
 import 'package:trade_ledger/models/ledger_models.dart';
@@ -233,6 +234,12 @@ void main() {
       expect(AuthIdentifier.isValid('0911245810'), isTrue);
       expect(AuthIdentifier.isValid('ab'), isFalse);
       expect(AuthIdentifier.isValid('bad@email'), isFalse);
+    });
+
+    test('formats initials cleanly without parentheses', () {
+      expect(AppFormatters.initials('Ahmed (Admin)'), 'AA');
+      expect(AppFormatters.initials('Abebe (Owner)'), 'AO');
+      expect(AppFormatters.initials('Dawit'), 'DA');
     });
   });
 }

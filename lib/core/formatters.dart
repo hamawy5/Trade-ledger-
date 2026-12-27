@@ -45,10 +45,16 @@ class AppFormatters {
   static String dateTime(DateTime date) => _dateTime.format(date);
 
   static String initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+'));
-    if (parts.isEmpty || parts.first.isEmpty) return '?';
+    final cleaned = name
+        .replaceAll(RegExp(r'[^A-Za-z0-9\u1200-\u137F\s]'), ' ')
+        .trim();
+    final parts = cleaned
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
     if (parts.length == 1) {
-      return parts.first.characters.take(2).toString().toUpperCase();
+      return parts.first.characters.take(2).join().toUpperCase();
     }
     return '${parts.first.characters.first}${parts[1].characters.first}'
         .toUpperCase();

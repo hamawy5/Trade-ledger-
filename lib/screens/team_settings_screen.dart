@@ -106,10 +106,13 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
                     onPressed: () async {
                       final name = nameCtrl.text.trim();
                       if (name.isEmpty) return;
-                      final tgId = int.tryParse(tgCtrl.text.trim());
+                      final rawTg =
+                          tgCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+                      final tgId = rawTg.isEmpty ? null : int.tryParse(rawTg);
                       final customLimit =
                           double.tryParse(limitCtrl.text.replaceAll(',', '').trim());
 
+                      String? err;
                       if (existing == null) {
                         await controller.addTeamMember(
                           fullName: name,
@@ -118,7 +121,7 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
                           telegramUserId: tgId,
                         );
                       } else {
-                        await controller.updateTeamMember(
+                        err = await controller.updateTeamMember(
                           existing.copyWith(
                             fullName: name,
                             role: role,
@@ -131,10 +134,22 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
                         );
                       }
                       if (!ctx.mounted) return;
+                      if (err != null) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            backgroundColor: AppColors.crimson,
+                            content: Text(err),
+                          ),
+                        );
+                        return;
+                      }
                       Navigator.of(ctx).pop();
                       if (!mounted) return;
+                      final msg = controller.isCloudSignedIn
+                          ? s.memberSaved
+                          : '${s.memberSaved} (Local / Demo only — not synced to Supabase)';
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(s.memberSaved)),
+                        SnackBar(content: Text(msg)),
                       );
                     },
                     child: Text(s.save),
@@ -162,17 +177,76 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
       appBar: AppBar(
         title: Text(s.teamTitle),
         actions: [
-          IconButton(
-            tooltip: s.addTeamMember,
-            onPressed: () => _showMemberDialog(),
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-          ),
+          if (!controller.isCloudSignedIn)
+            IconButton(
+              tooltip: s.addTeamMember,
+              onPressed: () => _showMemberDialog(),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+            ),
           const LanguageToggleButton(),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
         children: [
+          // Live Supabase Sync Status Banner
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: controller.isCloudSignedIn
+                  ? AppColors.emeraldSoft
+                  : AppColors.amberSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (controller.isCloudSignedIn
+                        ? AppColors.emerald
+                        : AppColors.amber)
+                    .withAlpha(90),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  controller.isCloudSignedIn
+                      ? Icons.cloud_done_outlined
+                      : Icons.cloud_off_outlined,
+                  size: 18,
+                  color: controller.isCloudSignedIn
+                      ? AppColors.emerald
+                      : AppColors.amber,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    controller.isCloudSignedIn
+                        ? s.cloudConnected
+                        : (controller.lastCloudError != null
+                            ? 'Cloud error: ${controller.lastCloudError}'
+                            : s.cloudDemoMode),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: controller.isCloudSignedIn
+                          ? AppColors.emerald
+                          : AppColors.amber,
+                    ),
+                  ),
+                ),
+                if (!controller.isCloudSignedIn)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).popUntil((r) => r.isFirst);
+                      controller.leaveDemoToAuth();
+                    },
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text(s.authSignIn),
+                  ),
+              ],
+            ),
+          ),
           // Default Employee Approval Limit Card
           Container(
             padding: const EdgeInsets.all(16),
@@ -212,10 +286,15 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
                               _defaultLimitCtrl.text.replaceAll(',', '').trim(),
                             ) ??
                             defaultLimit;
-                        await controller.updateDefaultEmployeeLimit(val);
+                        final err =
+                            await controller.updateDefaultEmployeeLimit(val);
                         if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(s.settingsSaved)),
+                          SnackBar(
+                            backgroundColor:
+                                err != null ? AppColors.crimson : null,
+                            content: Text(err ?? s.settingsSaved),
+                          ),
                         );
                       },
                       child: Text(s.save),
@@ -228,8 +307,10 @@ class _TeamSettingsScreenState extends State<TeamSettingsScreen> {
           const SizedBox(height: 18),
           SectionHeader(
             title: s.teamTitle,
-            trailingLabel: s.addTeamMember,
-            onTrailingTap: () => _showMemberDialog(),
+            trailingLabel:
+                controller.isCloudSignedIn ? null : s.addTeamMember,
+            onTrailingTap:
+                controller.isCloudSignedIn ? null : () => _showMemberDialog(),
           ),
           const SizedBox(height: 8),
           ...controller.teamMembers.map((member) {
