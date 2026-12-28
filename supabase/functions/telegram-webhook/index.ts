@@ -485,8 +485,9 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
 
   const modelsToTry = Array.from(new Set([
     GEMINI_MODEL,
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
     "gemini-3.8-flash",
-    "gemini-2.5-flash",
   ]));
 
   let json: Record<string, unknown> | null = null;
@@ -514,7 +515,6 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
           ],
           generationConfig: {
             response_mime_type: "application/json",
-            temperature: 0.1,
           },
         }),
       },
@@ -528,7 +528,8 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
     const errObj = body?.error as { message?: string } | undefined;
     lastError = `Gemini (${model}) HTTP ${res.status}: ${errObj?.message ?? "unknown error"}`;
     console.error(lastError);
-    if (res.status !== 404) break;
+    // Fall back to the next active model on retired (404), rate-limited (429), or overloaded (503) responses
+    if (res.status !== 404 && res.status !== 429 && res.status !== 503) break;
   }
 
   if (!json) {
