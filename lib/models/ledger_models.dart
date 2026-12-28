@@ -224,6 +224,58 @@ class PaymentRecord {
       );
 }
 
+class BusinessAccount {
+  const BusinessAccount({
+    required this.id,
+    required this.label,
+    required this.channel,
+    required this.accountNumber,
+    this.holderName = '',
+  });
+
+  final String id;
+  final String label;
+  final PaymentChannel channel;
+  final String accountNumber;
+  final String holderName;
+
+  BusinessAccount copyWith({
+    String? label,
+    PaymentChannel? channel,
+    String? accountNumber,
+    String? holderName,
+  }) {
+    return BusinessAccount(
+      id: id,
+      label: label ?? this.label,
+      channel: channel ?? this.channel,
+      accountNumber: accountNumber ?? this.accountNumber,
+      holderName: holderName ?? this.holderName,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'channel': channel.name,
+        'accountNumber': accountNumber,
+        'holderName': holderName,
+      };
+
+  factory BusinessAccount.fromJson(Map<String, dynamic> json) =>
+      BusinessAccount(
+        id: json['id'] as String? ??
+            'acc_${DateTime.now().microsecondsSinceEpoch}',
+        label: json['label'] as String? ?? '',
+        channel: PaymentChannel.values.firstWhere(
+          (c) => c.name == (json['channel'] as String?),
+          orElse: () => PaymentChannel.other,
+        ),
+        accountNumber: json['accountNumber'] as String? ?? '',
+        holderName: json['holderName'] as String? ?? '',
+      );
+}
+
 class BusinessSettings {
   const BusinessSettings({
     this.businessName = 'TradeLedger',
@@ -231,6 +283,7 @@ class BusinessSettings {
     this.defaultCreditDays = 14,
     this.openingCash = 0,
     this.defaultEmployeeApprovalLimit = 20000,
+    this.ownAccounts = const [],
   });
 
   final String businessName;
@@ -238,6 +291,7 @@ class BusinessSettings {
   final int defaultCreditDays;
   final double openingCash;
   final double defaultEmployeeApprovalLimit;
+  final List<BusinessAccount> ownAccounts;
 
   BusinessSettings copyWith({
     String? businessName,
@@ -245,6 +299,7 @@ class BusinessSettings {
     int? defaultCreditDays,
     double? openingCash,
     double? defaultEmployeeApprovalLimit,
+    List<BusinessAccount>? ownAccounts,
   }) {
     return BusinessSettings(
       businessName: businessName ?? this.businessName,
@@ -253,6 +308,7 @@ class BusinessSettings {
       openingCash: openingCash ?? this.openingCash,
       defaultEmployeeApprovalLimit:
           defaultEmployeeApprovalLimit ?? this.defaultEmployeeApprovalLimit,
+      ownAccounts: ownAccounts ?? this.ownAccounts,
     );
   }
 
@@ -262,6 +318,7 @@ class BusinessSettings {
         'defaultCreditDays': defaultCreditDays,
         'openingCash': openingCash,
         'defaultEmployeeApprovalLimit': defaultEmployeeApprovalLimit,
+        'ownAccounts': ownAccounts.map((a) => a.toJson()).toList(),
       };
 
   factory BusinessSettings.fromJson(Map<String, dynamic> json) =>
@@ -273,6 +330,9 @@ class BusinessSettings {
         openingCash: (json['openingCash'] as num?)?.toDouble() ?? 0,
         defaultEmployeeApprovalLimit:
             (json['defaultEmployeeApprovalLimit'] as num?)?.toDouble() ?? 20000,
+        ownAccounts: (json['ownAccounts'] as List<dynamic>? ?? [])
+            .map((e) => BusinessAccount.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

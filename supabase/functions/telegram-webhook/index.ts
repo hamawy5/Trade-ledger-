@@ -26,8 +26,17 @@ interface ProfileRow {
   is_active: boolean;
 }
 
+interface OwnAccount {
+  id?: string;
+  label?: string;
+  channel?: string;
+  accountNumber?: string;
+  holderName?: string;
+}
+
 interface ExtractedReceipt {
   sender_name: string;
+  sender_account: string;
   receiver_name: string;
   receiver_account: string;
   amount: number | null;
@@ -147,11 +156,11 @@ Deno.serve(async (req) => {
     const extracted = await extractReceiptWithGemini(bytes, mimeType);
     const normalizedRef = (extracted.reference_no ?? "").trim().toUpperCase();
 
-    // Load business limit + contacts for smart matching & verification
+    // Load business limit + own accounts + contacts for smart matching & verification
     const [{ data: business }, { data: contacts }] = await Promise.all([
       supabase
         .from("businesses")
-        .select("default_employee_approval_limit")
+        .select("*")
         .eq("id", profile.business_id)
         .single(),
       supabase
@@ -159,6 +168,10 @@ Deno.serve(async (req) => {
         .select("id, name, role, phone, bank_info")
         .eq("business_id", profile.business_id),
     ]);
+
+    const ownAccounts = Array.isArray(business?.own_accounts)
+      ? (business.own_accounts as OwnAccount[])
+      : [];
 
     const effectiveLimit =
       profile.role === "admin"
@@ -211,11 +224,21 @@ Deno.serve(async (req) => {
       riskFlags.push("missing_timestamp");
     }
 
-    // 4. Match Customer & Importer against saved contacts
+    // 4. Match Own Accounts + Customer & Importer against saved contacts
     const contactList = contacts ?? [];
+    const receiverOwnMatch = findOwnAccountMatch(
+      ownAccounts,
+      extracted.receiver_name,
+      extracted.receiver_account,
+    );
+    const senderOwnMatch = findOwnAccountMatch(
+      ownAccounts,
+      extracted.sender_name,
+      extracted.sender_account,
+    );
     const matchedCustomer = findBestContact(
       contactList.filter((c) => c.role === "customer" || c.role === "both"),
-      extracted.sender_name,
+      `${extracted.sender_name} ${extracted.sender_account}`,
     );
     const matchedImporter = findBestContact(
       contactList.filter((c) => c.role === "importer" || c.role === "both"),
@@ -223,12 +246,25 @@ Deno.serve(async (req) => {
       true,
     );
 
-    if (
-      extracted.receiver_account &&
-      !matchedImporter &&
-      contactList.some((c) => c.role === "importer" && c.bank_info)
-    ) {
-      riskFlags.push("receiver_mismatch");
+    let suggestedPaymentType:
+      | "directToImporter"
+      | "customerToTrader"
+      | "traderToImporter" = "customerToTrader";
+
+    if (receiverOwnMatch) {
+      suggestedPaymentType = "customerToTrader";
+    } else if (senderOwnMatch) {
+      suggestedPaymentType = "traderToImporter";
+    } else if (matchedImporter) {
+      suggestedPaymentType = "directToImporter";
+    } else {
+      riskFlags.push("check_direction");
+      if (
+        extracted.receiver_account &&
+        contactList.some((c) => c.role === "importer" && c.bank_info)
+      ) {
+        riskFlags.push("receiver_mismatch");
+      }
     }
 
     const amount = extracted.amount ?? 0;
@@ -261,9 +297,7 @@ Deno.serve(async (req) => {
         channel: extracted.channel ?? "other",
         reference_no: normalizedRef,
         note: extracted.note || (msg.caption ?? ""),
-        suggested_payment_type: matchedImporter
-          ? "directToImporter"
-          : "customerToTrader",
+        suggested_payment_type: suggestedPaymentType,
         matched_customer_id: matchedCustomer?.id ?? null,
         matched_importer_id: matchedImporter?.id ?? null,
         duplicate_of_payment_id: duplicatePaymentId,
@@ -283,8 +317,10 @@ Deno.serve(async (req) => {
     const summary = formatReviewMessage({
       extracted,
       normalizedRef,
+      suggestedPaymentType,
       matchedCustomerName: matchedCustomer?.name,
       matchedImporterName: matchedImporter?.name,
+      matchedOwnLabel: receiverOwnMatch?.label ?? senderOwnMatch?.label,
       riskFlags: Array.from(new Set(riskFlags)),
       requiresAdmin,
       isAm,
@@ -471,6 +507,7 @@ async function extractReceiptWithGemini(
 Read the screenshot carefully and return ONLY valid JSON matching this exact schema:
 {
   "sender_name": "string or empty",
+  "sender_account": "string or empty (sender account or phone number)",
   "receiver_name": "string or empty",
   "receiver_account": "string or empty (account or phone number)",
   "amount": number or null,
@@ -551,6 +588,7 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
   } catch {
     return {
       sender_name: "",
+      sender_account: "",
       receiver_name: "",
       receiver_account: "",
       amount: null,
@@ -598,6 +636,7 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
 
   return {
     sender_name: String(parsed.sender_name ?? ""),
+    sender_account: String(parsed.sender_account ?? ""),
     receiver_name: String(parsed.receiver_name ?? ""),
     receiver_account: String(parsed.receiver_account ?? ""),
     amount: normalizeAmount(parsed.amount),
@@ -639,25 +678,79 @@ function findBestContact(
   return null;
 }
 
+function findOwnAccountMatch(
+  ownAccounts: OwnAccount[],
+  name: string | undefined | null,
+  account: string | undefined | null,
+): OwnAccount | null {
+  const safeDigits = String(account ?? "").replace(/[^0-9]/g, "");
+  const safeName = String(name ?? "").toLowerCase();
+  for (const acc of ownAccounts) {
+    const accDigits = String(acc.accountNumber ?? "").replace(/[^0-9]/g, "");
+    if (accDigits.length >= 6 && safeDigits.length >= 6) {
+      if (safeDigits.endsWith(accDigits.slice(-6)) || accDigits.endsWith(safeDigits.slice(-6))) {
+        return acc;
+      }
+    }
+    const holderTokens = String(acc.holderName ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 3);
+    if (holderTokens.length > 0 && holderTokens.every((t) => safeName.includes(t))) {
+      return acc;
+    }
+  }
+  return null;
+}
+
 function formatReviewMessage(args: {
   extracted: ExtractedReceipt;
   normalizedRef: string;
+  suggestedPaymentType: "directToImporter" | "customerToTrader" | "traderToImporter";
   matchedCustomerName?: string;
   matchedImporterName?: string;
+  matchedOwnLabel?: string;
   riskFlags: string[];
   requiresAdmin: boolean;
   isAm: boolean;
 }): string {
-  const { extracted, normalizedRef, matchedCustomerName, matchedImporterName, riskFlags, requiresAdmin, isAm } = args;
+  const {
+    extracted,
+    normalizedRef,
+    suggestedPaymentType,
+    matchedCustomerName,
+    matchedImporterName,
+    matchedOwnLabel,
+    riskFlags,
+    requiresAdmin,
+    isAm,
+  } = args;
   const amountText = extracted.amount != null
     ? `${extracted.amount.toLocaleString("en-US")} ETB`
     : (isAm ? "አልተነበበም" : "Not detected");
 
+  const typeLabel = isAm
+    ? (suggestedPaymentType === "customerToTrader"
+      ? "በቀጥታ የተቀበልኩት (Paid to Me)"
+      : suggestedPaymentType === "traderToImporter"
+      ? "ለአስመጪ የከፈልኩት (I Paid)"
+      : "ቀጥታ ለአስመጪ (Direct Transfer)")
+    : (suggestedPaymentType === "customerToTrader"
+      ? "Paid to Me (+ Cash)"
+      : suggestedPaymentType === "traderToImporter"
+      ? "I Paid Importer (− Cash)"
+      : "Direct to Importer (0 Cash)");
+
+  const ownTag = matchedOwnLabel ? ` (★ ${matchedOwnLabel})` : "";
+  const senderLabel = `${extracted.sender_name || "—"}${extracted.sender_account ? ` ${extracted.sender_account}` : ""}${suggestedPaymentType === "traderToImporter" ? ownTag : (matchedCustomerName ? ` (✓ ${matchedCustomerName})` : "")}`;
+  const receiverLabel = `${extracted.receiver_name || "—"}${extracted.receiver_account ? ` ${extracted.receiver_account}` : ""}${suggestedPaymentType === "customerToTrader" ? ownTag : (matchedImporterName ? ` (✓ ${matchedImporterName})` : "")}`;
+
   const lines = isAm
     ? [
       "🧾 <b>የደረሰኝ ንባብ ውጤት</b>",
-      `• <b>ላኪ:</b> ${extracted.sender_name || "—"}${matchedCustomerName ? ` (✓ ${matchedCustomerName})` : ""}`,
-      `• <b>ተቀባይ:</b> ${extracted.receiver_name || "—"} ${extracted.receiver_account || ""}${matchedImporterName ? ` (✓ ${matchedImporterName})` : ""}`,
+      `• <b>አይነት:</b> ${typeLabel}`,
+      `• <b>ላኪ:</b> ${senderLabel}`,
+      `• <b>ተቀባይ:</b> ${receiverLabel}`,
       `• <b>መጠን:</b> <b>${amountText}</b>`,
       `• <b>መንገድ:</b> ${extracted.channel.toUpperCase()}`,
       `• <b>ቀን/ሰዓት:</b> ${extracted.paid_at || "—"}`,
@@ -665,8 +758,9 @@ function formatReviewMessage(args: {
     ]
     : [
       "🧾 <b>Receipt Extracted</b>",
-      `• <b>From:</b> ${extracted.sender_name || "—"}${matchedCustomerName ? ` (✓ ${matchedCustomerName})` : ""}`,
-      `• <b>To:</b> ${extracted.receiver_name || "—"} ${extracted.receiver_account || ""}${matchedImporterName ? ` (✓ ${matchedImporterName})` : ""}`,
+      `• <b>Type:</b> ${typeLabel}`,
+      `• <b>From:</b> ${senderLabel}`,
+      `• <b>To:</b> ${receiverLabel}`,
       `• <b>Amount:</b> <b>${amountText}</b>`,
       `• <b>Channel:</b> ${extracted.channel.toUpperCase()}`,
       `• <b>Date/Time:</b> ${extracted.paid_at || "—"}`,

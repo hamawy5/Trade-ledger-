@@ -302,6 +302,8 @@ class AppStrings {
         return _t('Future Date', 'የወደፊት ቀን');
       case 'missing_timestamp':
         return _t('No Date/Time', 'ቀን የለም');
+      case 'check_direction':
+        return _t('Check Direction', 'አቅጣጫውን ያረጋግጡ');
       default:
         return code;
     }
@@ -336,4 +338,23 @@ class AppStrings {
   String get syncedJustNow => _t('Synced with Supabase', 'ከSupabase ጋር ተስማምቷል');
   String get noAccountYet => _t('New here? Create account', 'አዲስ ነዎት? መለያ ይፍጠሩ');
   String get alreadyHaveAccount => _t('Have an account? Sign in', 'መለያ አለዎት? ይግቡ');
+
+  // My Business Accounts (for smart bot direction detection)
+  String get myAccountsTitle => _t('My Bank & Telebirr Accounts', 'የእኔ ባንክ እና ቴሌብር ሂሳቦች');
+  String get myAccountsSubtitle => _t(
+    'Helps the bot detect Paid to Me vs. I Paid Importer vs. Direct Transfer',
+    'ቦቱ ለእኔ የተከፈለ፣ እኔ የከፈልኩት ወይም ቀጥታ ዝውውር መሆኑን እንዲለይ ያግዛል',
+  );
+  String get addMyAccount => _t('Add Account', 'ሂሳብ ጨምር');
+  String get editMyAccount => _t('Edit Account', 'ሂሳብ አርትዕ');
+  String get accountLabelField => _t('Label (e.g. Shop CBE, Personal Telebirr)', 'ስም (ለምሳሌ የሱቅ CBE)');
+  String get accountNumberField => _t('Account / Phone Number', 'የሂሳብ / ስልክ ቁጥር');
+  String get accountHolderField => _t('Account Holder Name', 'የሂሳቡ ባለቤት ስም');
+  String get noOwnAccountsYet => _t(
+    'No accounts added yet. Add your CBE, Telebirr, Awash or Abyssinia accounts so the bot knows when a payment is to or from you.',
+    'እስካሁን ሂሳብ አልተጨመረም። ቦቱ ለእርስዎ ወይም ከእርስዎ የተከፈለውን እንዲለይ የባንክ እና ቴሌብር ሂሳቦችዎን ያስገቡ።',
+  );
+  String accountsCountLabel(int n) =>
+      n == 1 ? _t('1 account saved', '1 ሂሳብ ተመዝግቧል') : _t('$n accounts saved', '$n ሂሳቦች ተመዝግበዋል');
+  String get accountSaved => _t('Account saved', 'ሂሳቡ ተቀምጧል');
 }

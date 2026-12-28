@@ -8,6 +8,7 @@ import '../models/ledger_models.dart';
 import '../state/ledger_controller.dart';
 import '../widgets/common_widgets.dart';
 import 'approvals_screen.dart';
+import 'my_accounts_screen.dart';
 import 'team_settings_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -224,6 +225,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: controller.signOutToAuth,
                   ),
                 ],
+                const Divider(indent: 56),
+                ListTile(
+                  leading: const Icon(Icons.account_balance_outlined,
+                      color: AppColors.navy),
+                  title: Text(
+                    s.myAccountsTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    s.accountsCountLabel(controller.settings.ownAccounts.length),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.inkMuted),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const MyAccountsScreen(),
+                    ),
+                  ),
+                ),
                 const Divider(indent: 56),
                 ListTile(
                   leading: const Icon(Icons.admin_panel_settings_outlined,

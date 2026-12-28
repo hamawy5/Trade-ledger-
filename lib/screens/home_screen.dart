@@ -52,11 +52,46 @@ class HomeScreen extends StatelessWidget {
             ),
           ],
         ),
-        actions: const [LanguageToggleButton()],
+        actions: [
+          if (controller.isCloudSignedIn)
+            IconButton(
+              tooltip: s.liveSyncNow,
+              icon: controller.isSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.navy,
+                      ),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+              onPressed: () async {
+                await controller.refreshFromCloud();
+                if (!context.mounted) return;
+                final err = controller.lastCloudError;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: err != null ? AppColors.crimson : null,
+                    content: Text(err ?? s.syncedJustNow),
+                  ),
+                );
+              },
+            ),
+          const LanguageToggleButton(),
+        ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-        children: [
+      body: RefreshIndicator(
+        color: AppColors.navy,
+        onRefresh: () async {
+          if (controller.isCloudSignedIn) {
+            await controller.refreshFromCloud();
+          }
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+          children: [
           if (controller.isDemoData) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -400,6 +435,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
         ],
+        ),
       ),
     );
   }
@@ -636,10 +672,13 @@ class _RecentActivityRow extends StatelessWidget {
     final cust = controller.contactById(p.customerId)?.name ?? '';
     final imp = controller.contactById(p.importerId)?.name ?? '';
     final subtitle = p.type == PaymentType.directToImporter
-        ? '$cust → $imp'
+        ? [cust, imp].where((x) => x.isNotEmpty).join(' → ')
         : p.type == PaymentType.customerToTrader
             ? cust
             : imp;
+    final dateText = AppFormatters.dayMonth(p.date);
+    final displaySubtitle =
+        subtitle.isNotEmpty ? '$subtitle · $dateText' : dateText;
     final accent = p.verificationStatus == VerificationStatus.disputed
         ? AppColors.crimson
         : p.verificationStatus == VerificationStatus.pending
@@ -672,7 +711,7 @@ class _RecentActivityRow extends StatelessWidget {
         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
       ),
       subtitle: Text(
-        '$subtitle · ${AppFormatters.dayMonth(p.date)}',
+        displaySubtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 12, color: AppColors.inkMuted),

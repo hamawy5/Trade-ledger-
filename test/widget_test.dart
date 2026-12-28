@@ -241,5 +241,28 @@ void main() {
       expect(AppFormatters.initials('Abebe (Owner)'), 'AO');
       expect(AppFormatters.initials('Dawit'), 'DA');
     });
+
+    test('saves, updates, and deletes own business accounts', () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+      expect(controller.settings.ownAccounts, isEmpty);
+
+      final addErr = await controller.addOwnAccount(
+        label: 'Shop CBE',
+        channel: PaymentChannel.cbe,
+        accountNumber: '1000238491023',
+        holderName: 'Abdi Electronic',
+      );
+      expect(addErr, isNull);
+      expect(controller.settings.ownAccounts.length, 1);
+
+      final saved = controller.settings.ownAccounts.first;
+      final restored = BusinessAccount.fromJson(saved.toJson());
+      expect(restored.accountNumber, '1000238491023');
+      expect(restored.channel, PaymentChannel.cbe);
+
+      await controller.deleteOwnAccount(saved.id);
+      expect(controller.settings.ownAccounts, isEmpty);
+    });
   });
 }

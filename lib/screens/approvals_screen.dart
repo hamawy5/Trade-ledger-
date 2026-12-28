@@ -53,6 +53,31 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           ],
         ),
         actions: [
+          if (controller.isCloudSignedIn)
+            IconButton(
+              tooltip: s.liveSyncNow,
+              icon: controller.isSyncing
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.navy,
+                      ),
+                    )
+                  : const Icon(Icons.refresh_rounded),
+              onPressed: () async {
+                await controller.refreshFromCloud();
+                if (!context.mounted) return;
+                final err = controller.lastCloudError;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    backgroundColor: err != null ? AppColors.crimson : null,
+                    content: Text(err ?? s.syncedJustNow),
+                  ),
+                );
+              },
+            ),
           IconButton(
             tooltip: s.teamTitle,
             onPressed: () => Navigator.of(context).push(
@@ -63,9 +88,17 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           const LanguageToggleButton(),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-        children: [
+      body: RefreshIndicator(
+        color: AppColors.navy,
+        onRefresh: () async {
+          if (controller.isCloudSignedIn) {
+            await controller.refreshFromCloud();
+          }
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+          children: [
           // Active role & approval limit pill
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -162,6 +195,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
               ),
             ),
         ],
+        ),
       ),
     );
   }

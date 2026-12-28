@@ -95,6 +95,9 @@ class SupabaseService {
         defaultEmployeeApprovalLimit:
             (biz['default_employee_approval_limit'] as num?)?.toDouble() ??
                 20000,
+        ownAccounts: (biz['own_accounts'] as List<dynamic>? ?? [])
+            .map((e) => BusinessAccount.fromJson(e as Map<String, dynamic>))
+            .toList(),
       ),
       teamMembers: profList.map((m) {
         return TeamMember(
@@ -266,6 +269,7 @@ class SupabaseService {
           'opening_cash': settings.openingCash,
           'default_employee_approval_limit':
               settings.defaultEmployeeApprovalLimit,
+          'own_accounts': settings.ownAccounts.map((a) => a.toJson()).toList(),
         })
         .eq('id', businessId)
         .select('id')

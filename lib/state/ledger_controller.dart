@@ -846,6 +846,60 @@ class LedgerController extends ChangeNotifier {
     return null;
   }
 
+  Future<String?> saveOwnAccounts(List<BusinessAccount> accounts) async {
+    final prev = _settings;
+    final next = _settings.copyWith(ownAccounts: accounts);
+    _settings = next;
+    notifyListeners();
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.updateBusiness(_businessId!, next);
+      } catch (e) {
+        _settings = prev;
+        notifyListeners();
+        final msg = e.toString();
+        if (msg.contains('own_accounts')) {
+          return 'Run supabase/migrations/0002_own_accounts.sql in Supabase SQL Editor first.';
+        }
+        return msg;
+      }
+    }
+    await _persist();
+    return null;
+  }
+
+  Future<String?> addOwnAccount({
+    required String label,
+    required PaymentChannel channel,
+    required String accountNumber,
+    String holderName = '',
+  }) {
+    final updated = [
+      ..._settings.ownAccounts,
+      BusinessAccount(
+        id: _nextId('acc'),
+        label: label.trim(),
+        channel: channel,
+        accountNumber: accountNumber.trim(),
+        holderName: holderName.trim(),
+      ),
+    ];
+    return saveOwnAccounts(updated);
+  }
+
+  Future<String?> updateOwnAccount(BusinessAccount account) {
+    final updated = _settings.ownAccounts
+        .map((a) => a.id == account.id ? account : a)
+        .toList();
+    return saveOwnAccounts(updated);
+  }
+
+  Future<String?> deleteOwnAccount(String accountId) {
+    final updated =
+        _settings.ownAccounts.where((a) => a.id != accountId).toList();
+    return saveOwnAccounts(updated);
+  }
+
   Future<void> addTeamMember({
     required String fullName,
     required UserRole role,
