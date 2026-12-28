@@ -625,6 +625,261 @@ class _RecentActivityRow extends StatelessWidget {
 
   final TimelineItem item;
 
+  Future<void> _openDetails(BuildContext context) async {
+    final controller = context.read<LedgerController>();
+    final s = controller.strings;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) {
+        final isEntry = item.entry != null;
+        if (isEntry) {
+          final e = item.entry!;
+          final contact = controller.contactById(e.contactId);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(s.entryDetailsTitle,
+                    style: Theme.of(ctx).textTheme.titleLarge),
+                const SizedBox(height: 12),
+                _DetailLine(label: s.fieldItem, value: e.itemSummary),
+                _DetailLine(
+                  label: s.fieldName,
+                  value: contact?.name ?? s.unlinkedParty,
+                ),
+                _DetailLine(
+                  label: s.fieldAmount,
+                  value: AppFormatters.etb(e.amount),
+                ),
+                _DetailLine(
+                  label: s.fieldDate,
+                  value: AppFormatters.shortDate(e.issueDate),
+                ),
+                _DetailLine(
+                  label: s.fieldDueDate,
+                  value: AppFormatters.shortDate(e.dueDate),
+                ),
+                if (e.note.isNotEmpty)
+                  _DetailLine(label: s.fieldNote, value: e.note),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: ctx,
+                        builder: (dCtx) => AlertDialog(
+                          title: Text(s.deleteEntryTitle),
+                          content: Text(s.deleteEntryBody),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.of(dCtx).pop(false),
+                              child: Text(s.cancel),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.of(dCtx).pop(true),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.crimson,
+                              ),
+                              child: Text(s.delete),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
+                      final err = await controller.deleteLedgerEntry(e.id);
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      if (err != null && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: AppColors.crimson,
+                            content: Text(err),
+                          ),
+                        );
+                      }
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.crimson,
+                      side: BorderSide(color: AppColors.crimson.withAlpha(90)),
+                    ),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: Text(s.delete),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final p = item.payment!;
+        final cust = controller.contactById(p.customerId)?.name;
+        final imp = controller.contactById(p.importerId)?.name;
+        final isPassThrough = p.type == PaymentType.directToImporter;
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.paymentDetailsTitle,
+                      style: Theme.of(ctx).textTheme.titleLarge,
+                    ),
+                  ),
+                  if (p.isFromTelegram)
+                    StatusBadge(
+                      label: s.sourceTelegram,
+                      color: AppColors.navy,
+                      background: AppColors.navySoft,
+                      icon: Icons.telegram_rounded,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _DetailLine(
+                label: s.balanceImpactPreview,
+                value: s.paymentTypeLabel(p.type),
+              ),
+              _DetailLine(
+                label: s.fieldAmount,
+                value: AppFormatters.etb(p.amount),
+              ),
+              _DetailLine(
+                label: s.fieldChannel,
+                value: s.channelLabel(p.channel),
+              ),
+              _DetailLine(
+                label: s.fieldDate,
+                value: AppFormatters.dateTime(p.date),
+              ),
+              if (p.type != PaymentType.traderToImporter)
+                _DetailLine(
+                  label: s.fieldCustomer,
+                  value: cust ??
+                      (p.senderName.isNotEmpty
+                          ? p.senderName
+                          : s.unlinkedParty),
+                ),
+              if (p.type != PaymentType.customerToTrader)
+                _DetailLine(
+                  label: s.fieldImporter,
+                  value: imp ??
+                      (p.receiverName.isNotEmpty
+                          ? p.receiverName
+                          : s.unlinkedParty),
+                ),
+              if (p.senderName.isNotEmpty && cust != null)
+                _DetailLine(label: s.receiptFrom, value: p.senderName),
+              if (p.receiverName.isNotEmpty && imp != null)
+                _DetailLine(label: s.receiptTo, value: p.receiverName),
+              if (p.referenceNo.isNotEmpty)
+                _DetailLine(label: s.receiptRef, value: p.referenceNo),
+              if (p.note.isNotEmpty)
+                _DetailLine(label: s.fieldNote, value: p.note),
+              if (isPassThrough) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (p.verificationStatus != VerificationStatus.confirmed)
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () async {
+                            await controller.updateVerificationStatus(
+                              p.id,
+                              VerificationStatus.confirmed,
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.emerald,
+                          ),
+                          child: Text(s.confirm),
+                        ),
+                      ),
+                    if (p.verificationStatus != VerificationStatus.confirmed &&
+                        p.verificationStatus != VerificationStatus.disputed)
+                      const SizedBox(width: 8),
+                    if (p.verificationStatus != VerificationStatus.disputed)
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            await controller.updateVerificationStatus(
+                              p.id,
+                              VerificationStatus.disputed,
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                          },
+                          child: Text(s.dispute),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final ok = await showDialog<bool>(
+                      context: ctx,
+                      builder: (dCtx) => AlertDialog(
+                        title: Text(s.deleteEntryTitle),
+                        content: Text(s.deleteEntryBody),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.of(dCtx).pop(false),
+                            child: Text(s.cancel),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.of(dCtx).pop(true),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.crimson,
+                            ),
+                            child: Text(s.delete),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok != true) return;
+                    final err = await controller.deletePayment(p.id);
+                    if (!ctx.mounted) return;
+                    Navigator.of(ctx).pop();
+                    if (err != null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          backgroundColor: AppColors.crimson,
+                          content: Text(err),
+                        ),
+                      );
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.crimson,
+                    side: BorderSide(color: AppColors.crimson.withAlpha(90)),
+                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text(s.delete),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.read<LedgerController>();
@@ -635,6 +890,7 @@ class _RecentActivityRow extends StatelessWidget {
       final contact = controller.contactById(e.contactId);
       final isSale = e.type == LedgerEntryType.customerSale;
       return ListTile(
+        onTap: () => _openDetails(context),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
         leading: Container(
           width: 36,
@@ -673,8 +929,8 @@ class _RecentActivityRow extends StatelessWidget {
     }
 
     final p = item.payment!;
-    final cust = controller.contactById(p.customerId)?.name ?? '';
-    final imp = controller.contactById(p.importerId)?.name ?? '';
+    final cust = controller.contactById(p.customerId)?.name ?? p.senderName;
+    final imp = controller.contactById(p.importerId)?.name ?? p.receiverName;
     final subtitle = p.type == PaymentType.directToImporter
         ? [cust, imp].where((x) => x.isNotEmpty).join(' → ')
         : p.type == PaymentType.customerToTrader
@@ -699,6 +955,7 @@ class _RecentActivityRow extends StatelessWidget {
             : AppFormatters.etb(p.amount);
 
     return ListTile(
+      onTap: () => _openDetails(context),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: Container(
         width: 36,
@@ -740,6 +997,46 @@ class _RecentActivityRow extends StatelessWidget {
           Text(
             s.channelLabel(p.channel),
             style: const TextStyle(fontSize: 10.5, color: AppColors.inkMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailLine extends StatelessWidget {
+  const _DetailLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.inkMuted,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.ink,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

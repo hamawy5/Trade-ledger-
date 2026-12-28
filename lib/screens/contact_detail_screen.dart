@@ -57,11 +57,13 @@ class _ContactDetailScreenState extends State<ContactDetailScreen> {
       ),
     );
     if (confirmed != true) return;
-    if (item.entry != null) {
-      await controller.deleteLedgerEntry(item.entry!.id);
-    } else if (item.payment != null) {
-      await controller.deletePayment(item.payment!.id);
-    }
+    final err = item.entry != null
+        ? await controller.deleteLedgerEntry(item.entry!.id)
+        : await controller.deletePayment(item.payment!.id);
+    if (!mounted || err == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(backgroundColor: AppColors.crimson, content: Text(err)),
+    );
   }
 
   @override
@@ -351,6 +353,40 @@ class _ContactDetailScreenState extends State<ContactDetailScreen> {
                           .showSnackBar(SnackBar(content: Text(s.copied)));
                     },
                   ),
+                if (contact.extraAccounts.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    s.extraAccountsTitle,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  ...contact.extraAccounts.map((acc) {
+                    final display = [
+                      s.channelLabel(acc.channel),
+                      if (acc.holderName.isNotEmpty) acc.holderName,
+                      if (acc.accountNumber.isNotEmpty) acc.accountNumber,
+                    ].join(' · ');
+                    return _MetaRow(
+                      icon: Icons.alternate_email_rounded,
+                      text: display,
+                      onCopy: acc.accountNumber.isNotEmpty
+                          ? () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: acc.accountNumber),
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(s.copied)),
+                              );
+                            }
+                          : null,
+                    );
+                  }),
+                ],
                 if (creditRatio != null) ...[
                   const SizedBox(height: 8),
                   Text(

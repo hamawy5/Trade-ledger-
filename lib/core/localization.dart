@@ -358,4 +358,70 @@ class AppStrings {
   String accountsCountLabel(int n) =>
       n == 1 ? _t('1 account saved', '1 ሂሳብ ተመዝግቧል') : _t('$n accounts saved', '$n ሂሳቦች ተመዝግበዋል');
   String get accountSaved => _t('Account saved', 'ሂሳቡ ተቀምጧል');
+
+  // Phase 1.7 — Team Invite Codes, Extra Accounts, Editable Receipts & Delete
+  String get inviteTeamTitle => _t('Invite Admins & Employees', 'አስተዳዳሪዎችን እና ሰራተኞችን ይጋብዙ');
+  String get inviteTeamDesc => _t(
+    'Share this 6-character code so others can join your live ledger.',
+    'ሌሎች ከእርስዎ የቀጥታ መዝገብ ጋር እንዲቀላቀሉ ይህን ባለ 6-ፊደል ኮድ ያጋሩ።',
+  );
+  String get joinCodeLabel => _t('Join Code', 'የመቀላቀያ ኮድ');
+  String get joinCodeOptional => _t('Join Code (optional)', 'የመቀላቀያ ኮድ (አማራጭ)');
+  String get joinCodeHint => _t(
+    'Leave empty to start a new business as Admin',
+    'አዲስ ንግድ እንደ አስተዳዳሪ ለመጀመር ባዶ ይተዉት',
+  );
+  String get joiningBusinessHint => _t(
+    'You will join this business as Employee (Admin can promote you later)',
+    'እንደ ሰራተኛ ይቀላቀላሉ (አስተዳዳሪ በኋላ ወደ Admin ማሳደግ ይችላል)',
+  );
+  String get regenerateCode => _t('New Code', 'አዲስ ኮድ');
+  String get codeRegenerated => _t('Join code updated', 'የመቀላቀያ ኮድ ተቀይሯል');
+  String get inviteStep1 => _t('1. Partner/staff opens app & taps Create Account', '1. ባልደረባው መተግበሪያውን ከፍቶ መለያ ፍጠር ይጫናል');
+  String get inviteStep2 => _t('2. They enter this Join Code during signup', '2. ሲመዘገቡ ይህን የመቀላቀያ ኮድ ያስገባሉ');
+  String get inviteStep3 => _t('3. Promote to Admin or set ETB limit & Telegram ID below', '3. ከታች ወደ Admin ያሳድጉ ወይም የብር ገደብና Telegram ID ያስገቡ');
+  String get inviteMigrationNeeded => _t(
+    'Run supabase/migrations/0003_phase17_invites_and_accounts.sql in Supabase SQL Editor to enable Join Codes.',
+    'የመቀላቀያ ኮድ ለማንቃት 0003_phase17_invites_and_accounts.sql በSupabase SQL Editor ያሂዱ።',
+  );
+
+  String get extraAccountsTitle => _t('Extra Accounts & Payer Aliases', 'ተጨማሪ ሂሳቦች እና የሌላ ሰው ስሞች');
+  String get extraAccountsDesc => _t(
+    'Add other bank accounts or friend names so Telegram receipts auto-match this contact.',
+    'የቴሌግራም ደረሰኞች በራስ-ሰር እንዲዛመዱ ተጨማሪ የባንክ ሂሳቦችን ወይም የጓደኛ ስሞችን ያስገቡ።',
+  );
+  String get addExtraAccount => _t('Add Account / Alias', 'ሂሳብ / ስም ጨምር');
+  String get editExtraAccount => _t('Edit Account / Alias', 'ሂሳብ / ስም አርትዕ');
+  String get aliasLabelField => _t('Label (e.g. Brother CBE, Friend Telebirr)', 'መለያ (ለምሳሌ የወንድም CBE)');
+
+  String get editAndApprove => _t('Edit & Approve', 'አርትዕና አረጋግጥ');
+  String get reviewReceiptTitle => _t('Review & Edit Receipt', 'ደረሰኙን ይመልከቱ እና ያርትዑ');
+  String get noneUnlinked => _t('— Not linked —', '— አልተገናኘም —');
+  String get senderNameOcr => _t('Sender Name (on receipt)', 'የላኪ ስም (በደረሰኙ ላይ)');
+  String get receiverNameOcr => _t('Receiver Name (on receipt)', 'የተቀባይ ስም (በደረሰኙ ላይ)');
+  String get receiverAccountOcr => _t('Receiver Account', 'የተቀባይ ሂሳብ ቁጥር');
+  String get saveSenderToCustomer => _t(
+    'Save sender name/account to this customer for future receipts',
+    'ለቀጣይ ደረሰኞች የላኪውን ስም/ሂሳብ በዚህ ደንበኛ ስር አስቀምጥ',
+  );
+  String get saveReceiverToImporter => _t(
+    'Save receiver account to this importer for future receipts',
+    'ለቀጣይ ደረሰኞች የተቀባዩን ሂሳብ በዚህ አስመጪ ስር አስቀምጥ',
+  );
+
+  String get deleteUndo => _t('Delete / Undo', 'ሰርዝ / መልስ');
+  String get deleteApprovedTitle => _t('Delete approved receipt?', 'የጸደቀውን ደረሰኝ ይሰረዝ?');
+  String get deleteApprovedBody => _t(
+    'This removes the recorded payment from your balances and frees the reference number so it can be re-submitted or corrected.',
+    'ይህ የተመዘገበውን ክፍያ ከቀሪ ሂሳብዎ ላይ ያነሳል እና የማጣቀሻ ቁጥሩን ነጻ ያደርጋል።',
+  );
+  String get receiptDeleted => _t('Receipt deleted & balances updated', 'ደረሰኙ ተሰርዞ ሂሳቡ ተስተካክሏል');
+  String get adminOnlyDelete => _t('Only an Admin can delete receipts', 'ደረሰኝ መሰረዝ የሚችለው አስተዳዳሪ ብቻ ነው');
+  String get paymentDetailsTitle => _t('Payment Details', 'የክፍያ ዝርዝር');
+  String get entryDetailsTitle => _t('Entry Details', 'የእዳ ዝርዝር');
+  String get sourceTelegram => _t('Telegram receipt', 'የቴሌግራም ደረሰኝ');
+  String get sourceManual => _t('Recorded in app', 'በመተግበሪያው የተመዘገበ');
+  String get unlinkedParty => _t('Unlinked contact', 'ያልተገናኘ ሰው');
+  String get suggestedMatchHint => _t('Auto-matched via saved account/alias', 'በተቀመጠ ሂሳብ/ስም ተዛምዷል');
+  String get deletePendingReceiptTitle => _t('Delete receipt entry?', 'ይህን ደረሰኝ ይሰረዝ?');
 }

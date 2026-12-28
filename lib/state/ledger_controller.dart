@@ -194,6 +194,7 @@ class LedgerController extends ChangeNotifier {
     required String businessName,
     required String identifier,
     required String password,
+    String inviteCode = '',
   }) async {
     try {
       final email = AuthIdentifier.toAuthEmail(identifier);
@@ -201,19 +202,46 @@ class LedgerController extends ChangeNotifier {
       if (res.session == null) {
         return strings.authConfirmEmailHint;
       }
-      await SupabaseService.bootstrapBusiness(
-        businessName: businessName.trim().isEmpty
-            ? 'TradeLedger'
-            : businessName.trim(),
-        fullName: fullName.trim().isEmpty ? 'Owner' : fullName.trim(),
-        language: _settings.language.name,
-      );
+      final trimmedCode = inviteCode.trim().toUpperCase();
+      final cleanName = fullName.trim().isEmpty ? 'Owner' : fullName.trim();
+      if (trimmedCode.isNotEmpty) {
+        await SupabaseService.joinBusinessByCode(
+          inviteCode: trimmedCode,
+          fullName: cleanName,
+          language: _settings.language.name,
+        );
+      } else {
+        await SupabaseService.bootstrapBusiness(
+          businessName: businessName.trim().isEmpty
+              ? 'TradeLedger'
+              : businessName.trim(),
+          fullName: cleanName,
+          language: _settings.language.name,
+        );
+      }
       await _loadFromCloud();
       return null;
+    } on PostgrestException catch (e) {
+      return e.message;
     } on AuthException catch (e) {
       return e.message;
     } catch (e) {
       return e.toString();
+    }
+  }
+
+  Future<({String? code, String? error})> regenerateInviteCode() async {
+    if (!isCloudSignedIn) {
+      return (code: null, error: strings.cloudDemoMode);
+    }
+    try {
+      final newCode = await SupabaseService.regenerateInviteCode();
+      _settings = _settings.copyWith(inviteCode: newCode);
+      notifyListeners();
+      await _persist();
+      return (code: newCode, error: null);
+    } catch (e) {
+      return (code: null, error: e.toString());
     }
   }
 
@@ -592,6 +620,7 @@ class LedgerController extends ChangeNotifier {
     String address = '',
     double creditLimit = 0,
     String bankInfo = '',
+    List<BusinessAccount> extraAccounts = const [],
     String notes = '',
   }) async {
     final draft = Contact(
@@ -602,6 +631,7 @@ class LedgerController extends ChangeNotifier {
       address: address.trim(),
       creditLimit: creditLimit,
       bankInfo: bankInfo.trim(),
+      extraAccounts: extraAccounts,
       notes: notes.trim(),
       createdAt: DateTime.now(),
     );
@@ -614,6 +644,7 @@ class LedgerController extends ChangeNotifier {
             address: draft.address,
             creditLimit: draft.creditLimit,
             bankInfo: draft.bankInfo,
+            extraAccounts: draft.extraAccounts,
             notes: draft.notes,
             createdAt: draft.createdAt,
           )
@@ -622,6 +653,30 @@ class LedgerController extends ChangeNotifier {
     notifyListeners();
     await _persist();
     return contact;
+  }
+
+  Future<void> addExtraAccountToContact(
+    String contactId,
+    BusinessAccount account,
+  ) async {
+    final contact = contactById(contactId);
+    if (contact == null) return;
+    final cleanNum = account.accountNumber.replaceAll(RegExp(r'[^0-9]'), '');
+    final cleanHolder = account.holderName.trim().toLowerCase();
+    final alreadyExists = contact.extraAccounts.any((existing) {
+      final exNum = existing.accountNumber.replaceAll(RegExp(r'[^0-9]'), '');
+      final exHolder = existing.holderName.trim().toLowerCase();
+      if (cleanNum.length >= 6 && exNum.length >= 6) {
+        return exNum.endsWith(cleanNum.substring(cleanNum.length - 6)) ||
+            cleanNum.endsWith(exNum.substring(exNum.length - 6));
+      }
+      return cleanHolder.isNotEmpty && exHolder == cleanHolder;
+    });
+    if (alreadyExists) return;
+    final updated = contact.copyWith(
+      extraAccounts: [...contact.extraAccounts, account],
+    );
+    await updateContact(updated);
   }
 
   Future<void> updateContact(Contact updated) async {
@@ -687,22 +742,33 @@ class LedgerController extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> deleteLedgerEntry(String entryId) async {
-    _entries.removeWhere((e) => e.id == entryId);
+  Future<String?> deleteLedgerEntry(String entryId) async {
+    final idx = _entries.indexWhere((e) => e.id == entryId);
+    if (idx == -1) return null;
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.deleteLedgerEntry(entryId);
+      } catch (e) {
+        return e.toString();
+      }
+    }
+    _entries.removeAt(idx);
     notifyListeners();
     await _persist();
-    if (isCloudSignedIn) {
-      await SupabaseService.deleteLedgerEntry(entryId);
-    }
+    return null;
   }
 
-  Future<void> addPayment({
+  Future<PaymentRecord> addPayment({
     required PaymentType type,
     required double amount,
     String? customerId,
     String? importerId,
     required PaymentChannel channel,
     String referenceNo = '',
+    String senderName = '',
+    String receiverName = '',
+    String receiverAccount = '',
+    String source = 'app',
     required VerificationStatus verificationStatus,
     required DateTime date,
     String note = '',
@@ -715,6 +781,10 @@ class LedgerController extends ChangeNotifier {
       importerId: type == PaymentType.customerToTrader ? null : importerId,
       channel: channel,
       referenceNo: referenceNo.trim(),
+      senderName: senderName.trim(),
+      receiverName: receiverName.trim(),
+      receiverAccount: receiverAccount.trim(),
+      source: source,
       verificationStatus: type == PaymentType.directToImporter
           ? verificationStatus
           : VerificationStatus.confirmed,
@@ -730,6 +800,10 @@ class LedgerController extends ChangeNotifier {
             importerId: draft.importerId,
             channel: draft.channel,
             referenceNo: draft.referenceNo,
+            senderName: draft.senderName,
+            receiverName: draft.receiverName,
+            receiverAccount: draft.receiverAccount,
+            source: draft.source,
             verificationStatus: draft.verificationStatus,
             date: draft.date,
             note: draft.note,
@@ -738,6 +812,7 @@ class LedgerController extends ChangeNotifier {
     _payments.add(payment);
     notifyListeners();
     await _persist();
+    return payment;
   }
 
   Future<void> updateVerificationStatus(
@@ -754,13 +829,28 @@ class LedgerController extends ChangeNotifier {
     }
   }
 
-  Future<void> deletePayment(String paymentId) async {
-    _payments.removeWhere((p) => p.id == paymentId);
+  Future<String?> deletePayment(String paymentId) async {
+    final idx = _payments.indexWhere((p) => p.id == paymentId);
+    if (idx == -1) return null;
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.deletePayment(paymentId);
+      } catch (e) {
+        return e.toString();
+      }
+    }
+    _payments.removeAt(idx);
+    // Clear createdPaymentId link on any receipt pointing to this payment
+    for (var i = 0; i < _receiptSubmissions.length; i++) {
+      if (_receiptSubmissions[i].createdPaymentId == paymentId) {
+        _receiptSubmissions[i] = _receiptSubmissions[i].copyWith(
+          clearCreatedPaymentId: true,
+        );
+      }
+    }
     notifyListeners();
     await _persist();
-    if (isCloudSignedIn) {
-      await SupabaseService.deletePayment(paymentId);
-    }
+    return null;
   }
 
   String exportJsonBackup() {
@@ -938,11 +1028,93 @@ class LedgerController extends ChangeNotifier {
     return null;
   }
 
-  /// Approves a Telegram OCR receipt submission and records the payment.
+  /// Matches a receipt sender/receiver against saved contacts using primary
+  /// bankInfo, contact name, AND all extraAccounts (friend payers & multi-bank accounts).
+  Contact? suggestContactForReceipt({
+    required bool isImporter,
+    required String name,
+    required String account,
+  }) {
+    final pool = isImporter ? importers : customers;
+    final cleanDigits = account.replaceAll(RegExp(r'[^0-9]'), '');
+    final lowerName = name.trim().toLowerCase();
+    final combined = '$lowerName $cleanDigits';
+    if (combined.trim().isEmpty) return null;
+
+    Contact? bestContact;
+    var bestScore = 0;
+
+    for (final c in pool) {
+      var score = 0;
+
+      // 1. Primary bank_info digits match
+      final bankDigits = c.bankInfo.replaceAll(RegExp(r'[^0-9]'), '');
+      if (bankDigits.length >= 6 && cleanDigits.length >= 6) {
+        final tailA = bankDigits.substring(bankDigits.length - 6);
+        final tailB = cleanDigits.substring(cleanDigits.length - 6);
+        if (tailA == tailB) score = 100;
+      }
+
+      // 2. Extra accounts (multiple importer bank accounts / friend payers)
+      for (final acc in c.extraAccounts) {
+        final accDigits = acc.accountNumber.replaceAll(RegExp(r'[^0-9]'), '');
+        if (accDigits.length >= 6 && cleanDigits.length >= 6) {
+          final tailA = accDigits.substring(accDigits.length - 6);
+          final tailB = cleanDigits.substring(cleanDigits.length - 6);
+          if (tailA == tailB && score < 100) score = 100;
+        }
+        final holderTokens = acc.holderName
+            .toLowerCase()
+            .split(RegExp(r'\s+'))
+            .where((t) => t.length >= 3)
+            .toList();
+        if (holderTokens.isNotEmpty &&
+            holderTokens.every((t) => lowerName.contains(t))) {
+          if (score < 85) score = 85;
+        } else if (holderTokens.any((t) => t.length >= 4 && lowerName.contains(t))) {
+          if (score < 35) score = 35;
+        }
+        final labelTokens = acc.label
+            .toLowerCase()
+            .split(RegExp(r'\s+'))
+            .where((t) => t.length >= 4)
+            .toList();
+        if (labelTokens.isNotEmpty &&
+            labelTokens.every((t) => lowerName.contains(t))) {
+          if (score < 70) score = 70;
+        }
+      }
+
+      // 3. Contact primary name tokens
+      final nameTokens = c.name
+          .toLowerCase()
+          .split(RegExp(r'\s+'))
+          .where((t) => t.length >= 3)
+          .toList();
+      if (nameTokens.isNotEmpty &&
+          nameTokens.every((t) => lowerName.contains(t))) {
+        if (score < 80) score = 80;
+      } else if (nameTokens.any((t) => t.length >= 3 && lowerName.contains(t))) {
+        if (score < 20) score = 20;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestContact = c;
+      }
+    }
+
+    return bestScore >= 20 ? bestContact : null;
+  }
+
+  /// Approves a Telegram OCR receipt submission (with any edits from the reviewer)
+  /// and records the payment. Optionally saves sender/receiver aliases to contacts.
   /// Returns `null` on success, or a localized error message if blocked.
   Future<String?> approveReceipt(
     ReceiptSubmission sub, {
     bool forceDuplicateOverride = false,
+    bool saveSenderToCustomer = false,
+    bool saveReceiverToImporter = false,
   }) async {
     final actor = activeMember;
     final s = strings;
@@ -955,15 +1127,61 @@ class LedgerController extends ChangeNotifier {
       return s.duplicateRefBlocked;
     }
 
+    // Persist any learned friend/extra-account aliases before/alongside approval
+    if (saveSenderToCustomer &&
+        sub.matchedCustomerId != null &&
+        sub.suggestedPaymentType != PaymentType.traderToImporter &&
+        (sub.senderName.trim().isNotEmpty || sub.senderAccount.trim().isNotEmpty)) {
+      await addExtraAccountToContact(
+        sub.matchedCustomerId!,
+        BusinessAccount(
+          id: _nextId('alt'),
+          label: sub.senderName.trim().isNotEmpty
+              ? sub.senderName.trim()
+              : s.channelLabel(sub.channel),
+          channel: sub.channel,
+          accountNumber: sub.senderAccount.trim(),
+          holderName: sub.senderName.trim(),
+        ),
+      );
+    }
+
+    if (saveReceiverToImporter &&
+        sub.matchedImporterId != null &&
+        sub.suggestedPaymentType != PaymentType.customerToTrader &&
+        (sub.receiverName.trim().isNotEmpty ||
+            sub.receiverAccount.trim().isNotEmpty)) {
+      await addExtraAccountToContact(
+        sub.matchedImporterId!,
+        BusinessAccount(
+          id: _nextId('alt'),
+          label: sub.receiverName.trim().isNotEmpty
+              ? sub.receiverName.trim()
+              : s.channelLabel(sub.channel),
+          channel: sub.channel,
+          accountNumber: sub.receiverAccount.trim(),
+          holderName: sub.receiverName.trim(),
+        ),
+      );
+    }
+
     if (isCloudSignedIn) {
       try {
         await SupabaseService.approveReceiptSubmission(
           submissionId: sub.id,
           paymentType: sub.suggestedPaymentType.name,
-          customerId: sub.matchedCustomerId,
-          importerId: sub.matchedImporterId,
+          channel: sub.channel.name,
+          customerId: sub.suggestedPaymentType == PaymentType.traderToImporter
+              ? null
+              : sub.matchedCustomerId,
+          importerId: sub.suggestedPaymentType == PaymentType.customerToTrader
+              ? null
+              : sub.matchedImporterId,
           amount: sub.amount,
           referenceNo: sub.referenceNo,
+          senderName: sub.senderName,
+          receiverName: sub.receiverName,
+          receiverAccount: sub.receiverAccount,
           verificationStatus:
               sub.suggestedPaymentType == PaymentType.directToImporter
                   ? 'pending'
@@ -978,15 +1196,21 @@ class LedgerController extends ChangeNotifier {
     }
 
     final paymentType = sub.suggestedPaymentType;
-    await addPayment(
+    final createdPayment = await addPayment(
       type: paymentType,
       amount: sub.amount,
-      customerId: sub.matchedCustomerId ??
-          (customers.isNotEmpty ? customers.first.id : null),
-      importerId: sub.matchedImporterId ??
-          (importers.isNotEmpty ? importers.first.id : null),
+      customerId: paymentType == PaymentType.traderToImporter
+          ? null
+          : sub.matchedCustomerId,
+      importerId: paymentType == PaymentType.customerToTrader
+          ? null
+          : sub.matchedImporterId,
       channel: sub.channel,
       referenceNo: sub.referenceNo,
+      senderName: sub.senderName,
+      receiverName: sub.receiverName,
+      receiverAccount: sub.receiverAccount,
+      source: 'telegram',
       verificationStatus: paymentType == PaymentType.directToImporter
           ? VerificationStatus.pending
           : VerificationStatus.confirmed,
@@ -998,14 +1222,67 @@ class LedgerController extends ChangeNotifier {
 
     final idx = _receiptSubmissions.indexWhere((r) => r.id == sub.id);
     if (idx != -1) {
-      _receiptSubmissions[idx] = _receiptSubmissions[idx].copyWith(
+      _receiptSubmissions[idx] = sub.copyWith(
         status: ReceiptStatus.approved,
         reviewedByName: actor.fullName,
         reviewedAt: DateTime.now(),
+        createdPaymentId: createdPayment.id,
       );
       notifyListeners();
       await _persist();
     }
+    return null;
+  }
+
+  /// Atomically deletes a mistakenly approved Telegram receipt and removes its
+  /// linked payment from balances (freeing the reference number & image hash).
+  Future<String?> deleteApprovedReceipt(ReceiptSubmission sub) async {
+    if (!activeMember.isAdmin) {
+      return strings.adminOnlyDelete;
+    }
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.deleteApprovedReceipt(sub.id);
+        await refreshFromCloud();
+        return null;
+      } catch (e) {
+        return e.toString();
+      }
+    }
+
+    if (sub.createdPaymentId != null) {
+      _payments.removeWhere((p) => p.id == sub.createdPaymentId);
+    } else if (sub.referenceNo.trim().isNotEmpty) {
+      final norm = sub.referenceNo.trim().toUpperCase();
+      _payments.removeWhere(
+        (p) =>
+            p.source == 'telegram' &&
+            p.referenceNo.trim().toUpperCase() == norm,
+      );
+    }
+    _receiptSubmissions.removeWhere((r) => r.id == sub.id);
+    notifyListeners();
+    await _persist();
+    return null;
+  }
+
+  Future<String?> deleteReceiptSubmission(ReceiptSubmission sub) async {
+    if (sub.status == ReceiptStatus.approved) {
+      return deleteApprovedReceipt(sub);
+    }
+    if (!activeMember.isAdmin) {
+      return strings.adminOnlyDelete;
+    }
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.deleteReceiptSubmission(sub.id);
+      } catch (e) {
+        return e.toString();
+      }
+    }
+    _receiptSubmissions.removeWhere((r) => r.id == sub.id);
+    notifyListeners();
+    await _persist();
     return null;
   }
 

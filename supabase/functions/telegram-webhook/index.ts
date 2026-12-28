@@ -156,18 +156,34 @@ Deno.serve(async (req) => {
     const extracted = await extractReceiptWithGemini(bytes, mimeType);
     const normalizedRef = (extracted.reference_no ?? "").trim().toUpperCase();
 
-    // Load business limit + own accounts + contacts for smart matching & verification
-    const [{ data: business }, { data: contacts }] = await Promise.all([
-      supabase
-        .from("businesses")
-        .select("*")
-        .eq("id", profile.business_id)
-        .single(),
-      supabase
+    // Load business limit + own accounts + contacts (including alt_accounts if migrated)
+    const { data: business } = await supabase
+      .from("businesses")
+      .select("*")
+      .eq("id", profile.business_id)
+      .single();
+
+    let contacts: Array<{
+      id: string;
+      name: string;
+      role: string;
+      phone: string;
+      bank_info: string;
+      alt_accounts?: OwnAccount[];
+    }> = [];
+    const { data: contactsWithAlt, error: contactsErr } = await supabase
+      .from("contacts")
+      .select("id, name, role, phone, bank_info, alt_accounts")
+      .eq("business_id", profile.business_id);
+    if (contactsErr && contactsErr.message.includes("alt_accounts")) {
+      const { data: basicContacts } = await supabase
         .from("contacts")
         .select("id, name, role, phone, bank_info")
-        .eq("business_id", profile.business_id),
-    ]);
+        .eq("business_id", profile.business_id);
+      contacts = basicContacts ?? [];
+    } else {
+      contacts = contactsWithAlt ?? [];
+    }
 
     const ownAccounts = Array.isArray(business?.own_accounts)
       ? (business.own_accounts as OwnAccount[])
@@ -224,8 +240,8 @@ Deno.serve(async (req) => {
       riskFlags.push("missing_timestamp");
     }
 
-    // 4. Match Own Accounts + Customer & Importer against saved contacts
-    const contactList = contacts ?? [];
+    // 4. Match Own Accounts + Customer & Importer (checks bank_info AND alt_accounts)
+    const contactList = contacts;
     const receiverOwnMatch = findOwnAccountMatch(
       ownAccounts,
       extracted.receiver_name,
@@ -238,12 +254,13 @@ Deno.serve(async (req) => {
     );
     const matchedCustomer = findBestContact(
       contactList.filter((c) => c.role === "customer" || c.role === "both"),
-      `${extracted.sender_name} ${extracted.sender_account}`,
+      extracted.sender_name,
+      extracted.sender_account,
     );
     const matchedImporter = findBestContact(
       contactList.filter((c) => c.role === "importer" || c.role === "both"),
-      `${extracted.receiver_name} ${extracted.receiver_account}`,
-      true,
+      extracted.receiver_name,
+      extracted.receiver_account,
     );
 
     let suggestedPaymentType:
@@ -261,7 +278,10 @@ Deno.serve(async (req) => {
       riskFlags.push("check_direction");
       if (
         extracted.receiver_account &&
-        contactList.some((c) => c.role === "importer" && c.bank_info)
+        contactList.some((c) =>
+          (c.role === "importer" || c.role === "both") &&
+          (c.bank_info || (Array.isArray(c.alt_accounts) && c.alt_accounts.length > 0))
+        )
       ) {
         riskFlags.push("receiver_mismatch");
       }
@@ -653,29 +673,80 @@ Read the screenshot carefully and return ONLY valid JSON matching this exact sch
 }
 
 function findBestContact(
-  contacts: Array<{ id: string; name: string; phone: string; bank_info: string }>,
-  haystack: string | undefined | null,
-  checkBank = false,
+  contacts: Array<{
+    id: string;
+    name: string;
+    phone: string;
+    bank_info: string;
+    alt_accounts?: OwnAccount[];
+  }>,
+  name: string | undefined | null,
+  account: string | undefined | null,
 ) {
-  const safeHaystack = String(haystack ?? "");
-  const norm = safeHaystack.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!norm) return null;
-  const lowerHaystack = safeHaystack.toLowerCase();
+  const safeName = String(name ?? "").toLowerCase();
+  const safeDigits = String(account ?? "").replace(/[^0-9]/g, "");
+  if (!safeName.trim() && !safeDigits) return null;
+
+  let best: (typeof contacts)[number] | null = null;
+  let bestScore = 0;
+
   for (const c of contacts) {
+    let score = 0;
+
+    // 1. Primary bank_info digits match (last 6)
     const bankDigits = String(c.bank_info ?? "").replace(/[^0-9]/g, "");
-    if (checkBank && bankDigits.length >= 6) {
-      const tail = bankDigits.slice(-6);
-      if (norm.includes(tail)) return c;
+    if (bankDigits.length >= 6 && safeDigits.length >= 6) {
+      if (safeDigits.endsWith(bankDigits.slice(-6)) || bankDigits.endsWith(safeDigits.slice(-6))) {
+        score = 100;
+      }
     }
+
+    // 2. Extra accounts / friend payer aliases (alt_accounts)
+    if (Array.isArray(c.alt_accounts)) {
+      for (const acc of c.alt_accounts) {
+        const accDigits = String(acc.accountNumber ?? "").replace(/[^0-9]/g, "");
+        if (accDigits.length >= 6 && safeDigits.length >= 6) {
+          if (safeDigits.endsWith(accDigits.slice(-6)) || accDigits.endsWith(safeDigits.slice(-6))) {
+            if (score < 100) score = 100;
+          }
+        }
+        const holderTokens = String(acc.holderName ?? "")
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((t) => t.length >= 3);
+        if (holderTokens.length > 0 && holderTokens.every((t) => safeName.includes(t))) {
+          if (score < 85) score = 85;
+        } else if (holderTokens.some((t) => t.length >= 4 && safeName.includes(t))) {
+          if (score < 35) score = 35;
+        }
+        const labelTokens = String(acc.label ?? "")
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((t) => t.length >= 4);
+        if (labelTokens.length > 0 && labelTokens.every((t) => safeName.includes(t))) {
+          if (score < 70) score = 70;
+        }
+      }
+    }
+
+    // 3. Contact primary name tokens
     const nameTokens = String(c.name ?? "")
       .toLowerCase()
       .split(/\s+/)
       .filter((t) => t.length >= 3);
-    if (nameTokens.some((t) => lowerHaystack.includes(t))) {
-      return c;
+    if (nameTokens.length > 0 && nameTokens.every((t) => safeName.includes(t))) {
+      if (score < 80) score = 80;
+    } else if (nameTokens.some((t) => t.length >= 3 && safeName.includes(t))) {
+      if (score < 20) score = 20;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = c;
     }
   }
-  return null;
+
+  return bestScore >= 20 ? best : null;
 }
 
 function findOwnAccountMatch(

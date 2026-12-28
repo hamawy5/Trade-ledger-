@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../core/theme.dart';
 import '../models/ledger_models.dart';
 import '../state/ledger_controller.dart';
 
@@ -39,6 +40,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
   late final TextEditingController _bankCtrl;
   late final TextEditingController _noteCtrl;
   late ContactRole _role;
+  late List<BusinessAccount> _extraAccounts;
   bool _saving = false;
 
   @override
@@ -56,6 +58,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
     _bankCtrl = TextEditingController(text: e?.bankInfo ?? '');
     _noteCtrl = TextEditingController(text: e?.notes ?? '');
     _role = e?.role ?? widget.initialRole;
+    _extraAccounts = List<BusinessAccount>.from(e?.extraAccounts ?? const []);
   }
 
   @override
@@ -67,6 +70,124 @@ class _AddContactSheetState extends State<_AddContactSheet> {
     _bankCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _showExtraAccountEditor({BusinessAccount? existing}) async {
+    final s = context.read<LedgerController>().strings;
+    final labelCtrl = TextEditingController(text: existing?.label ?? '');
+    final numberCtrl =
+        TextEditingController(text: existing?.accountNumber ?? '');
+    final holderCtrl = TextEditingController(text: existing?.holderName ?? '');
+    var channel = existing?.channel ?? PaymentChannel.cbe;
+
+    final result = await showModalBottomSheet<BusinessAccount>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final inset = MediaQuery.of(ctx).viewInsets.bottom;
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + inset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  existing == null ? s.addExtraAccount : s.editExtraAccount,
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: PaymentChannel.values
+                      .where((c) => c != PaymentChannel.cash)
+                      .map((ch) {
+                    final selected = channel == ch;
+                    return ChoiceChip(
+                      label: Text(s.channelLabel(ch)),
+                      selected: selected,
+                      onSelected: (_) => setSheetState(() => channel = ch),
+                      selectedColor: AppColors.navySoft,
+                      showCheckmark: false,
+                      side: BorderSide(
+                        color: selected ? AppColors.navy : AppColors.border,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: holderCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: InputDecoration(
+                    labelText: s.accountHolderField,
+                    hintText: 'Name shown on bank receipt',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: numberCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.accountNumberField,
+                    hintText: 'e.g. 1000... or 09...',
+                    prefixIcon: const Icon(Icons.numbers_rounded),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: labelCtrl,
+                  decoration: InputDecoration(
+                    labelText: s.aliasLabelField,
+                    prefixIcon: const Icon(Icons.label_outline_rounded),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () {
+                      final holder = holderCtrl.text.trim();
+                      final number = numberCtrl.text.trim();
+                      if (holder.isEmpty && number.isEmpty) return;
+                      final label = labelCtrl.text.trim().isEmpty
+                          ? (holder.isNotEmpty
+                              ? holder
+                              : s.channelLabel(channel))
+                          : labelCtrl.text.trim();
+                      Navigator.of(ctx).pop(
+                        BusinessAccount(
+                          id: existing?.id ??
+                              'alt_${DateTime.now().microsecondsSinceEpoch}',
+                          label: label,
+                          channel: channel,
+                          accountNumber: number,
+                          holderName: holder,
+                        ),
+                      );
+                    },
+                    child: Text(s.save),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+
+    if (result == null) return;
+    setState(() {
+      if (existing == null) {
+        _extraAccounts = [..._extraAccounts, result];
+      } else {
+        _extraAccounts = _extraAccounts
+            .map((a) => a.id == existing.id ? result : a)
+            .toList();
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -85,6 +206,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
         address: _addressCtrl.text,
         creditLimit: limit,
         bankInfo: _bankCtrl.text,
+        extraAccounts: _extraAccounts,
         notes: _noteCtrl.text,
       );
     } else {
@@ -96,6 +218,7 @@ class _AddContactSheetState extends State<_AddContactSheet> {
           address: _addressCtrl.text.trim(),
           creditLimit: limit,
           bankInfo: _bankCtrl.text.trim(),
+          extraAccounts: _extraAccounts,
           notes: _noteCtrl.text.trim(),
         ),
       );
@@ -195,6 +318,121 @@ class _AddContactSheetState extends State<_AddContactSheet> {
                   ),
                 ),
               ],
+              const SizedBox(height: 14),
+              // Extra Bank Accounts & Friend Payer Aliases (for ALL contact roles)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.canvas,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.extraAccountsTitle,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _showExtraAccountEditor(),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 17),
+                          label: Text(s.add),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      s.extraAccountsDesc,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkMuted,
+                        height: 1.3,
+                      ),
+                    ),
+                    if (_extraAccounts.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ..._extraAccounts.map(
+                        (acc) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        acc.holderName.isNotEmpty
+                                            ? acc.holderName
+                                            : acc.label,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.ink,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${s.channelLabel(acc.channel)}'
+                                        '${acc.accountNumber.isNotEmpty ? " · ${acc.accountNumber}" : ""}'
+                                        '${acc.label.isNotEmpty && acc.label != acc.holderName ? " · ${acc.label}" : ""}',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppColors.inkMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.edit_outlined, size: 16),
+                                  onPressed: () =>
+                                      _showExtraAccountEditor(existing: acc),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  color: AppColors.crimson,
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 16,
+                                  ),
+                                  onPressed: () => setState(() {
+                                    _extraAccounts = _extraAccounts
+                                        .where((a) => a.id != acc.id)
+                                        .toList();
+                                  }),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               TextFormField(
                 controller: _noteCtrl,

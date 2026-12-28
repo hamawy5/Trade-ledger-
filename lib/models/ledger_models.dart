@@ -38,6 +38,7 @@ class Contact {
     this.address = '',
     this.creditLimit = 0,
     this.bankInfo = '',
+    this.extraAccounts = const [],
     this.notes = '',
     required this.createdAt,
   });
@@ -49,6 +50,10 @@ class Contact {
   final String address;
   final double creditLimit;
   final String bankInfo;
+
+  /// Extra bank/Telebirr accounts (for importers with multiple accounts under
+  /// different names) or friend/payer aliases (for customers who pay via others).
+  final List<BusinessAccount> extraAccounts;
   final String notes;
   final DateTime createdAt;
 
@@ -62,6 +67,7 @@ class Contact {
     String? address,
     double? creditLimit,
     String? bankInfo,
+    List<BusinessAccount>? extraAccounts,
     String? notes,
   }) {
     return Contact(
@@ -72,6 +78,7 @@ class Contact {
       address: address ?? this.address,
       creditLimit: creditLimit ?? this.creditLimit,
       bankInfo: bankInfo ?? this.bankInfo,
+      extraAccounts: extraAccounts ?? this.extraAccounts,
       notes: notes ?? this.notes,
       createdAt: createdAt,
     );
@@ -85,6 +92,7 @@ class Contact {
         'address': address,
         'creditLimit': creditLimit,
         'bankInfo': bankInfo,
+        'extraAccounts': extraAccounts.map((a) => a.toJson()).toList(),
         'notes': notes,
         'createdAt': createdAt.toIso8601String(),
       };
@@ -97,6 +105,9 @@ class Contact {
         address: json['address'] as String? ?? '',
         creditLimit: (json['creditLimit'] as num?)?.toDouble() ?? 0,
         bankInfo: json['bankInfo'] as String? ?? '',
+        extraAccounts: (json['extraAccounts'] as List<dynamic>? ?? [])
+            .map((e) => BusinessAccount.fromJson(e as Map<String, dynamic>))
+            .toList(),
         notes: json['notes'] as String? ?? '',
         createdAt: DateTime.parse(json['createdAt'] as String),
       );
@@ -161,6 +172,10 @@ class PaymentRecord {
     this.importerId,
     required this.channel,
     this.referenceNo = '',
+    this.senderName = '',
+    this.receiverName = '',
+    this.receiverAccount = '',
+    this.source = 'app',
     required this.verificationStatus,
     required this.date,
     this.note = '',
@@ -173,9 +188,15 @@ class PaymentRecord {
   final String? importerId;
   final PaymentChannel channel;
   final String referenceNo;
+  final String senderName;
+  final String receiverName;
+  final String receiverAccount;
+  final String source;
   final VerificationStatus verificationStatus;
   final DateTime date;
   final String note;
+
+  bool get isFromTelegram => source == 'telegram';
 
   PaymentRecord copyWith({
     VerificationStatus? verificationStatus,
@@ -190,6 +211,10 @@ class PaymentRecord {
       importerId: importerId,
       channel: channel,
       referenceNo: referenceNo ?? this.referenceNo,
+      senderName: senderName,
+      receiverName: receiverName,
+      receiverAccount: receiverAccount,
+      source: source,
       verificationStatus: verificationStatus ?? this.verificationStatus,
       date: date,
       note: note ?? this.note,
@@ -204,6 +229,10 @@ class PaymentRecord {
         'importerId': importerId,
         'channel': channel.name,
         'referenceNo': referenceNo,
+        'senderName': senderName,
+        'receiverName': receiverName,
+        'receiverAccount': receiverAccount,
+        'source': source,
         'verificationStatus': verificationStatus.name,
         'date': date.toIso8601String(),
         'note': note,
@@ -217,6 +246,10 @@ class PaymentRecord {
         importerId: json['importerId'] as String?,
         channel: PaymentChannel.values.byName(json['channel'] as String),
         referenceNo: json['referenceNo'] as String? ?? '',
+        senderName: json['senderName'] as String? ?? '',
+        receiverName: json['receiverName'] as String? ?? '',
+        receiverAccount: json['receiverAccount'] as String? ?? '',
+        source: json['source'] as String? ?? 'app',
         verificationStatus: VerificationStatus.values
             .byName(json['verificationStatus'] as String),
         date: DateTime.parse(json['date'] as String),
@@ -284,6 +317,7 @@ class BusinessSettings {
     this.openingCash = 0,
     this.defaultEmployeeApprovalLimit = 20000,
     this.ownAccounts = const [],
+    this.inviteCode = '',
   });
 
   final String businessName;
@@ -292,6 +326,7 @@ class BusinessSettings {
   final double openingCash;
   final double defaultEmployeeApprovalLimit;
   final List<BusinessAccount> ownAccounts;
+  final String inviteCode;
 
   BusinessSettings copyWith({
     String? businessName,
@@ -300,6 +335,7 @@ class BusinessSettings {
     double? openingCash,
     double? defaultEmployeeApprovalLimit,
     List<BusinessAccount>? ownAccounts,
+    String? inviteCode,
   }) {
     return BusinessSettings(
       businessName: businessName ?? this.businessName,
@@ -309,6 +345,7 @@ class BusinessSettings {
       defaultEmployeeApprovalLimit:
           defaultEmployeeApprovalLimit ?? this.defaultEmployeeApprovalLimit,
       ownAccounts: ownAccounts ?? this.ownAccounts,
+      inviteCode: inviteCode ?? this.inviteCode,
     );
   }
 
@@ -319,6 +356,7 @@ class BusinessSettings {
         'openingCash': openingCash,
         'defaultEmployeeApprovalLimit': defaultEmployeeApprovalLimit,
         'ownAccounts': ownAccounts.map((a) => a.toJson()).toList(),
+        'inviteCode': inviteCode,
       };
 
   factory BusinessSettings.fromJson(Map<String, dynamic> json) =>
@@ -333,6 +371,7 @@ class BusinessSettings {
         ownAccounts: (json['ownAccounts'] as List<dynamic>? ?? [])
             .map((e) => BusinessAccount.fromJson(e as Map<String, dynamic>))
             .toList(),
+        inviteCode: json['inviteCode'] as String? ?? '',
       );
 }
 

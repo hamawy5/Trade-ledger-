@@ -78,6 +78,7 @@ class ReceiptSubmission {
   const ReceiptSubmission({
     required this.id,
     required this.senderName,
+    this.senderAccount = '',
     required this.receiverName,
     required this.receiverAccount,
     required this.amount,
@@ -96,11 +97,13 @@ class ReceiptSubmission {
     this.reviewedByName,
     this.reviewedAt,
     this.imagePath,
+    this.createdPaymentId,
     required this.createdAt,
   });
 
   final String id;
   final String senderName;
+  final String senderAccount;
   final String receiverName;
   final String receiverAccount;
   final double amount;
@@ -119,6 +122,7 @@ class ReceiptSubmission {
   final String? reviewedByName;
   final DateTime? reviewedAt;
   final String? imagePath;
+  final String? createdPaymentId;
   final DateTime createdAt;
 
   static const Set<String> blockingFlags = {
@@ -137,27 +141,45 @@ class ReceiptSubmission {
   }
 
   ReceiptSubmission copyWith({
+    String? senderName,
+    String? senderAccount,
+    String? receiverName,
+    String? receiverAccount,
+    double? amount,
+    PaymentChannel? channel,
+    String? referenceNo,
+    String? note,
+    PaymentType? suggestedPaymentType,
     ReceiptStatus? status,
     String? reviewedByName,
     DateTime? reviewedAt,
     List<String>? riskFlags,
     String? matchedCustomerId,
+    bool clearMatchedCustomer = false,
     String? matchedImporterId,
+    bool clearMatchedImporter = false,
+    String? createdPaymentId,
+    bool clearCreatedPaymentId = false,
   }) {
     return ReceiptSubmission(
       id: id,
-      senderName: senderName,
-      receiverName: receiverName,
-      receiverAccount: receiverAccount,
-      amount: amount,
+      senderName: senderName ?? this.senderName,
+      senderAccount: senderAccount ?? this.senderAccount,
+      receiverName: receiverName ?? this.receiverName,
+      receiverAccount: receiverAccount ?? this.receiverAccount,
+      amount: amount ?? this.amount,
       feeAmount: feeAmount,
       paidAt: paidAt,
-      channel: channel,
-      referenceNo: referenceNo,
-      note: note,
-      suggestedPaymentType: suggestedPaymentType,
-      matchedCustomerId: matchedCustomerId ?? this.matchedCustomerId,
-      matchedImporterId: matchedImporterId ?? this.matchedImporterId,
+      channel: channel ?? this.channel,
+      referenceNo: referenceNo ?? this.referenceNo,
+      note: note ?? this.note,
+      suggestedPaymentType: suggestedPaymentType ?? this.suggestedPaymentType,
+      matchedCustomerId: clearMatchedCustomer
+          ? null
+          : (matchedCustomerId ?? this.matchedCustomerId),
+      matchedImporterId: clearMatchedImporter
+          ? null
+          : (matchedImporterId ?? this.matchedImporterId),
       riskFlags: riskFlags ?? this.riskFlags,
       confidence: confidence,
       status: status ?? this.status,
@@ -165,6 +187,9 @@ class ReceiptSubmission {
       reviewedByName: reviewedByName ?? this.reviewedByName,
       reviewedAt: reviewedAt ?? this.reviewedAt,
       imagePath: imagePath,
+      createdPaymentId: clearCreatedPaymentId
+          ? null
+          : (createdPaymentId ?? this.createdPaymentId),
       createdAt: createdAt,
     );
   }
@@ -172,6 +197,7 @@ class ReceiptSubmission {
   Map<String, dynamic> toJson() => {
         'id': id,
         'senderName': senderName,
+        'senderAccount': senderAccount,
         'receiverName': receiverName,
         'receiverAccount': receiverAccount,
         'amount': amount,
@@ -190,6 +216,7 @@ class ReceiptSubmission {
         'reviewedByName': reviewedByName,
         'reviewedAt': reviewedAt?.toIso8601String(),
         'imagePath': imagePath,
+        'createdPaymentId': createdPaymentId,
         'createdAt': createdAt.toIso8601String(),
       };
 
@@ -197,6 +224,7 @@ class ReceiptSubmission {
       ReceiptSubmission(
         id: json['id'] as String,
         senderName: json['senderName'] as String? ?? '',
+        senderAccount: json['senderAccount'] as String? ?? '',
         receiverName: json['receiverName'] as String? ?? '',
         receiverAccount: json['receiverAccount'] as String? ?? '',
         amount: (json['amount'] as num?)?.toDouble() ?? 0,
@@ -228,6 +256,7 @@ class ReceiptSubmission {
             ? DateTime.parse(json['reviewedAt'] as String)
             : null,
         imagePath: json['imagePath'] as String?,
+        createdPaymentId: json['createdPaymentId'] as String?,
         createdAt: json['createdAt'] != null
             ? DateTime.parse(json['createdAt'] as String)
             : DateTime.now(),

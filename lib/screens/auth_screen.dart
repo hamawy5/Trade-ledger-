@@ -19,6 +19,7 @@ class _AuthScreenState extends State<AuthScreen> {
   final _passwordCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _businessCtrl = TextEditingController();
+  final _inviteCodeCtrl = TextEditingController();
 
   bool _isSignUp = false;
   bool _obscurePassword = true;
@@ -31,6 +32,7 @@ class _AuthScreenState extends State<AuthScreen> {
     _passwordCtrl.dispose();
     _nameCtrl.dispose();
     _businessCtrl.dispose();
+    _inviteCodeCtrl.dispose();
     super.dispose();
   }
 
@@ -48,6 +50,7 @@ class _AuthScreenState extends State<AuthScreen> {
             businessName: _businessCtrl.text,
             identifier: _identifierCtrl.text,
             password: _passwordCtrl.text,
+            inviteCode: _inviteCodeCtrl.text,
           )
         : await controller.signInWithIdentifier(
             identifier: _identifierCtrl.text,
@@ -65,6 +68,7 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     final controller = context.watch<LedgerController>();
     final s = controller.strings;
+    final hasJoinCode = _inviteCodeCtrl.text.trim().isNotEmpty;
 
     return Scaffold(
       backgroundColor: AppColors.canvas,
@@ -169,15 +173,34 @@ class _AuthScreenState extends State<AuthScreen> {
                             ),
                             const SizedBox(height: 12),
                             TextFormField(
-                              controller: _businessCtrl,
-                              textCapitalization: TextCapitalization.words,
+                              controller: _inviteCodeCtrl,
+                              textCapitalization: TextCapitalization.characters,
+                              autocorrect: false,
+                              onChanged: (_) => setState(() {}),
                               decoration: InputDecoration(
-                                labelText: s.authBusinessNameLabel,
-                                prefixIcon: const Icon(
-                                    Icons.storefront_outlined,
-                                    size: 20),
+                                labelText: s.joinCodeOptional,
+                                hintText: 'e.g. TR7K9P',
+                                helperText: hasJoinCode
+                                    ? s.joiningBusinessHint
+                                    : s.joinCodeHint,
+                                helperMaxLines: 2,
+                                prefixIcon:
+                                    const Icon(Icons.group_add_outlined, size: 20),
                               ),
                             ),
+                            if (!hasJoinCode) ...[
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: _businessCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: InputDecoration(
+                                  labelText: s.authBusinessNameLabel,
+                                  prefixIcon: const Icon(
+                                      Icons.storefront_outlined,
+                                      size: 20),
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: 12),
                           ],
                           TextFormField(

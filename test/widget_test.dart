@@ -265,4 +265,103 @@ void main() {
       expect(controller.settings.ownAccounts, isEmpty);
     });
   });
+
+  group('Phase 1.7 Editable Receipts, Extra Accounts & Delete/Undo', () {
+    test(
+        'Editable approval overrides channel/parties, saves friend & extra accounts, and auto-matches future receipts',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      // Switch to Owner (Admin)
+      final cust = controller.customers.first;
+      final imp = controller.importers.first;
+
+      final sub = controller.pendingReceipts.firstWhere((r) => r.id == 'rcpt_1');
+      final edited = sub.copyWith(
+        suggestedPaymentType: PaymentType.directToImporter,
+        channel: PaymentChannel.awash,
+        matchedCustomerId: cust.id,
+        matchedImporterId: imp.id,
+        senderName: 'Dawit Friend Payer',
+        senderAccount: '0132099887766',
+        receiverName: 'Haji Brother Trading',
+        receiverAccount: '10008877665544',
+        amount: 14500,
+        referenceNo: 'FT-EDITED-01',
+      );
+
+      final err = await controller.approveReceipt(
+        edited,
+        saveSenderToCustomer: true,
+        saveReceiverToImporter: true,
+      );
+      expect(err, isNull);
+
+      // Verify edited payment was recorded with overridden channel & amount
+      final recorded = controller.payments
+          .firstWhere((p) => p.referenceNo == 'FT-EDITED-01');
+      expect(recorded.channel, PaymentChannel.awash);
+      expect(recorded.amount, 14500);
+      expect(recorded.customerId, cust.id);
+      expect(recorded.importerId, imp.id);
+      expect(recorded.source, 'telegram');
+
+      // Verify friend account was saved onto Customer and alt account onto Importer
+      final updatedCust = controller.contactById(cust.id)!;
+      final updatedImp = controller.contactById(imp.id)!;
+      expect(
+        updatedCust.extraAccounts
+            .any((a) => a.holderName == 'Dawit Friend Payer'),
+        isTrue,
+      );
+      expect(
+        updatedImp.extraAccounts
+            .any((a) => a.accountNumber == '10008877665544'),
+        isTrue,
+      );
+
+      // Future receipt from friend or to second account auto-matches!
+      expect(
+        controller
+            .suggestContactForReceipt(
+              isImporter: false,
+              name: 'DAWIT FRIEND PAYER',
+              account: '0132099887766',
+            )
+            ?.id,
+        cust.id,
+      );
+      expect(
+        controller
+            .suggestContactForReceipt(
+              isImporter: true,
+              name: 'Haji Brother',
+              account: '10008877665544',
+            )
+            ?.id,
+        imp.id,
+      );
+
+      // JSON round-trip preserves extraAccounts
+      final restored = Contact.fromJson(updatedImp.toJson());
+      expect(restored.extraAccounts.length, updatedImp.extraAccounts.length);
+
+      // Deleting the approved receipt removes the payment & frees the ref!
+      final approvedSub = controller.receiptSubmissions
+          .firstWhere((r) => r.id == 'rcpt_1');
+      expect(approvedSub.createdPaymentId, recorded.id);
+      final delErr = await controller.deleteApprovedReceipt(approvedSub);
+      expect(delErr, isNull);
+      expect(
+        controller.payments.any((p) => p.id == recorded.id),
+        isFalse,
+      );
+      expect(controller.hasDuplicateReference('FT-EDITED-01'), isFalse);
+      expect(
+        controller.receiptSubmissions.any((r) => r.id == 'rcpt_1'),
+        isFalse,
+      );
+    });
+  });
 }

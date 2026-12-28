@@ -53,6 +53,24 @@ class SupabaseService {
     return res.toString();
   }
 
+  static Future<String> joinBusinessByCode({
+    required String inviteCode,
+    required String fullName,
+    required String language,
+  }) async {
+    final res = await client.rpc('join_business_by_code', params: {
+      'p_invite_code': inviteCode.trim().toUpperCase(),
+      'p_full_name': fullName,
+      'p_language': language,
+    });
+    return res.toString();
+  }
+
+  static Future<String> regenerateInviteCode() async {
+    final res = await client.rpc('regenerate_invite_code');
+    return res.toString();
+  }
+
   /// Loads the entire business state from Supabase for the signed-in user.
   static Future<({LedgerSnapshot snapshot, String businessId})?> fetchSnapshot() async {
     if (!isSignedIn) return null;
@@ -86,6 +104,11 @@ class SupabaseService {
     final paymentList = await paymentFuture;
     final receiptList = await receiptFuture;
 
+    final membersById = <String, String>{
+      for (final m in profList)
+        m['id'] as String: m['full_name'] as String? ?? 'Member',
+    };
+
     final snapshot = LedgerSnapshot(
       settings: BusinessSettings(
         businessName: biz['name'] as String? ?? 'TradeLedger',
@@ -98,6 +121,7 @@ class SupabaseService {
         ownAccounts: (biz['own_accounts'] as List<dynamic>? ?? [])
             .map((e) => BusinessAccount.fromJson(e as Map<String, dynamic>))
             .toList(),
+        inviteCode: biz['invite_code'] as String? ?? '',
       ),
       teamMembers: profList.map((m) {
         return TeamMember(
@@ -120,6 +144,9 @@ class SupabaseService {
           address: c['address'] as String? ?? '',
           creditLimit: (c['credit_limit'] as num?)?.toDouble() ?? 0,
           bankInfo: c['bank_info'] as String? ?? '',
+          extraAccounts: (c['alt_accounts'] as List<dynamic>? ?? [])
+              .map((e) => BusinessAccount.fromJson(e as Map<String, dynamic>))
+              .toList(),
           notes: c['notes'] as String? ?? '',
           createdAt: DateTime.parse(c['created_at'] as String),
         );
@@ -150,6 +177,10 @@ class SupabaseService {
             p['channel'] as String? ?? PaymentChannel.other.name,
           ),
           referenceNo: p['reference_no'] as String? ?? '',
+          senderName: p['sender_name'] as String? ?? '',
+          receiverName: p['receiver_name'] as String? ?? '',
+          receiverAccount: p['receiver_account'] as String? ?? '',
+          source: p['source'] as String? ?? 'app',
           verificationStatus: VerificationStatus.values.byName(
             p['verification_status'] as String? ??
                 VerificationStatus.pending.name,
@@ -159,9 +190,12 @@ class SupabaseService {
         );
       }).toList(),
       receiptSubmissions: receiptList.map((s) {
+        final reviewerId = s['reviewed_by'] as String?;
+        final submitterId = s['submitted_by'] as String?;
         return ReceiptSubmission(
           id: s['id'] as String,
           senderName: s['sender_name'] as String? ?? '',
+          senderAccount: s['sender_account'] as String? ?? '',
           receiverName: s['receiver_name'] as String? ?? '',
           receiverAccount: s['receiver_account'] as String? ?? '',
           amount: (s['amount'] as num?)?.toDouble() ?? 0,
@@ -185,11 +219,15 @@ class SupabaseService {
               .toList(),
           confidence: (s['confidence'] as num?)?.toDouble() ?? 0.5,
           status: _parseReceiptStatus(s['status'] as String?),
-          submittedByName: 'Telegram Bot',
+          submittedByName: submitterId != null
+              ? (membersById[submitterId] ?? 'Telegram Bot')
+              : 'Telegram Bot',
+          reviewedByName: reviewerId != null ? membersById[reviewerId] : null,
           reviewedAt: s['reviewed_at'] != null
               ? DateTime.parse(s['reviewed_at'] as String)
               : null,
           imagePath: s['image_path'] as String?,
+          createdPaymentId: s['created_payment_id'] as String?,
           createdAt: DateTime.parse(s['created_at'] as String),
         );
       }).toList(),
@@ -303,6 +341,7 @@ class SupabaseService {
           'address': c.address,
           'credit_limit': c.creditLimit,
           'bank_info': c.bankInfo,
+          'alt_accounts': c.extraAccounts.map((a) => a.toJson()).toList(),
           'notes': c.notes,
           'created_by': currentUser?.id,
         })
@@ -319,6 +358,7 @@ class SupabaseService {
       'address': c.address,
       'credit_limit': c.creditLimit,
       'bank_info': c.bankInfo,
+      'alt_accounts': c.extraAccounts.map((a) => a.toJson()).toList(),
       'notes': c.notes,
     }).eq('id', c.id);
   }
@@ -399,20 +439,28 @@ class SupabaseService {
   static Future<String> approveReceiptSubmission({
     required String submissionId,
     required String paymentType,
+    String? channel,
     String? customerId,
     String? importerId,
     required double amount,
     required String referenceNo,
+    String? senderName,
+    String? receiverName,
+    String? receiverAccount,
     String verificationStatus = 'pending',
     String note = '',
   }) async {
     final res = await client.rpc('approve_receipt_submission', params: {
       'p_submission_id': submissionId,
       'p_payment_type': paymentType,
+      'p_channel': channel,
       'p_customer_id': customerId,
       'p_importer_id': importerId,
       'p_amount': amount,
       'p_reference_no': referenceNo,
+      'p_sender_name': senderName,
+      'p_receiver_name': receiverName,
+      'p_receiver_account': receiverAccount,
       'p_verification_status': verificationStatus,
       'p_note': note,
     });
@@ -425,6 +473,19 @@ class SupabaseService {
       'reviewed_by': currentUser?.id,
       'reviewed_at': DateTime.now().toIso8601String(),
     }).eq('id', submissionId);
+  }
+
+  static Future<void> deleteApprovedReceipt(String submissionId) async {
+    await client.rpc('delete_approved_receipt_payment', params: {
+      'p_submission_id': submissionId,
+    });
+  }
+
+  static Future<void> deleteReceiptSubmission(String submissionId) async {
+    await client
+        .from('receipt_submissions')
+        .delete()
+        .eq('id', submissionId);
   }
 
   static Future<String?> createSignedReceiptUrl(String imagePath) async {
