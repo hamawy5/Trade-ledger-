@@ -530,4 +530,33 @@ class AppStrings {
   String get storeSelectVariant => _t('Select size / variant', 'መጠን / አይነት ይምረጡ');
   String get storeUnitLabel => _t('Unit', 'መለኪያ');
   String get storeTotalLabel => _t('Total', 'ጠቅላላ');
+
+  // Phase 2.2 — 3-Tier Units & Expandable Variants
+  String get storeSingleUnitMode => _t('Single Unit', 'አንድ መለኪያ');
+  String get storePackConversionMode => _t('Pack Conversion', 'የጥቅል / ካርቶን ልወጣ');
+  String get storeOuterUnitLabel => _t('Outer / Bulk Unit', 'ትልቁ መለኪያ');
+  String get storeMiddleUnitToggle => _t('Add inner packet / box level', 'የውስጥ ፓኬት / ሳጥን ደረጃ ጨምር');
+  String get storeMiddleUnitLabel => _t('Inner Pack Unit', 'የውስጥ ጥቅል መለኪያ');
+  String get storeSmallestUnitLabel => _t('Smallest Unit', 'ትንሹ መለኪያ');
+  String storeCountPerUnit(String inner, String outer) =>
+      _t('$inner per 1 $outer', 'በ1 $outer ውስጥ ስንት $inner');
+  String get storeUnitsMustDiffer => _t(
+    'Each unit level must be different (e.g. carton, packet, pcs)',
+    'እያንዳንዱ መለኪያ የተለያየ መሆን አለበት (ለምሳሌ carton, packet, pcs)',
+  );
+  String get storeEnterCountGreaterOne => _t(
+    'Enter a number greater than 1',
+    'ከ1 የሚበልጥ ቁጥር ያስገቡ',
+  );
+  String storeVariantCount(int n) =>
+      n == 1 ? _t('1 variant', '1 አይነት') : _t('$n variants', '$n አይነቶች');
+  String storeLowCount(int n) => _t('$n low', '$n እያለቀ');
+  String storeOutCount(int n) => _t('$n finished', '$n አልቋል');
+  String storeInStockCount(int n) => _t('$n ok', '$n አለ');
+  String get storeVariantNameLabel => _t('Variant / Size Name', 'የመጠን / አይነት ስም');
+  String get storeThresholdLabel => _t('Alert At', 'ማስጠንቀቂያ');
+  String get storeCustomUnitHint => _t('Or type custom unit', 'ወይም ሌላ መለኪያ ይጻፉ');
+  String get storeLivePreview => _t('Conversion Preview', 'የልወጣ ምሳሌ');
+  String get storeShowVariants => _t('Show variants', 'አይነቶችን አሳይ');
+  String get storeHideVariants => _t('Hide variants', 'አይነቶችን ደብቅ');
 }

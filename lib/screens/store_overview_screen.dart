@@ -232,108 +232,155 @@ class StoreOverviewScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 20),
-            // Needs Attention (Finished & Low Stock)
-            _StoreSectionTitle(
-              title: s.storeNeedsAttention,
-              trailing: attention.isNotEmpty ? s.seeAll : null,
-              onTrailing: () => onOpenMaterialsTab('low'),
-            ),
-            const SizedBox(height: 8),
-            if (attention.isEmpty)
-              _StoreEmptyCard(
-                icon: Icons.check_circle_outline_rounded,
-                message: s.storeAllStockHealthy,
-              )
-            else
-              ...attention.take(4).map(
-                    (mat) => Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: StoreColors.surface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: (mat.isFinished
-                                  ? StoreColors.terracotta
-                                  : StoreColors.ochre)
-                              .withAlpha(80),
+            // Needs Attention (Finished & Low Stock — per-variant for grouped items!)
+            Builder(builder: (_) {
+              final alertItems = <({
+                StoreMaterial mat,
+                StoreVariant? variant,
+                bool isFinished,
+                double qty,
+              })>[];
+              for (final m in attention) {
+                if (m.hasVariants) {
+                  for (final v in m.variants) {
+                    if (v.isFinished || v.isLowStock) {
+                      alertItems.add((
+                        mat: m,
+                        variant: v,
+                        isFinished: v.isFinished,
+                        qty: v.currentQty,
+                      ));
+                    }
+                  }
+                } else {
+                  alertItems.add((
+                    mat: m,
+                    variant: null,
+                    isFinished: m.isFinished,
+                    qty: m.currentQty,
+                  ));
+                }
+              }
+              alertItems.sort(
+                (a, b) => a.isFinished == b.isFinished
+                    ? 0
+                    : (a.isFinished ? -1 : 1),
+              );
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _StoreSectionTitle(
+                    title: s.storeNeedsAttention,
+                    trailing: alertItems.isNotEmpty ? s.seeAll : null,
+                    onTrailing: () => onOpenMaterialsTab('low'),
+                  ),
+                  const SizedBox(height: 8),
+                  if (alertItems.isEmpty)
+                    _StoreEmptyCard(
+                      icon: Icons.check_circle_outline_rounded,
+                      message: s.storeAllStockHealthy,
+                    )
+                  else
+                    ...alertItems.take(5).map((alert) {
+                      final mat = alert.mat;
+                      final v = alert.variant;
+                      final accentColor = alert.isFinished
+                          ? StoreColors.terracotta
+                          : StoreColors.ochre;
+                      final softColor = alert.isFinished
+                          ? StoreColors.terracottaSoft
+                          : StoreColors.ochreSoft;
+                      final title =
+                          v != null ? '${mat.name} · ${v.label}' : mat.name;
+                      final conv = mat.formatConversionLine(alert.qty);
+                      final subtitle = conv.isNotEmpty
+                          ? '${mat.formatStock(alert.qty)} ($conv) · ${alert.isFinished ? s.storeFinished : s.storeLowStock}'
+                          : '${mat.formatStock(alert.qty)} ${s.storeLeftSuffix} · ${alert.isFinished ? s.storeFinished : s.storeLowStock}';
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
                         ),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: mat.isFinished
-                                  ? StoreColors.terracottaSoft
-                                  : StoreColors.ochreSoft,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              mat.isFinished
-                                  ? Icons.remove_shopping_cart_outlined
-                                  : Icons.warning_amber_rounded,
-                              size: 19,
-                              color: mat.isFinished
-                                  ? StoreColors.terracotta
-                                  : StoreColors.ochre,
-                            ),
-                          ),
-                          const SizedBox(width: 11),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  mat.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: StoreColors.ink,
-                                  ),
-                                ),
-                                Text(
-                                  '${mat.formatStock(mat.effectiveQty)} ${s.storeLeftSuffix}'
-                                  ' · ${mat.isFinished ? s.storeFinished : s.storeLowStock}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: mat.isFinished
-                                        ? StoreColors.terracotta
-                                        : StoreColors.ochre,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          FilledButton(
-                            onPressed: () => showStoreVoucherSheet(
-                              context,
-                              initialType: StoreMovementType.stockIn,
-                              preselectedMaterialId: mat.id,
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: StoreColors.teal,
-                              minimumSize: const Size(0, 34),
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              textStyle: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
+                        decoration: BoxDecoration(
+                          color: StoreColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: accentColor.withAlpha(80)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: softColor,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                alert.isFinished
+                                    ? Icons.remove_shopping_cart_outlined
+                                    : Icons.warning_amber_rounded,
+                                size: 19,
+                                color: accentColor,
                               ),
                             ),
-                            child: Text(s.storeRestock),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: StoreColors.ink,
+                                    ),
+                                  ),
+                                  Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: accentColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              onPressed: () => showStoreVoucherSheet(
+                                context,
+                                initialType: StoreMovementType.stockIn,
+                                preselectedMaterialId: mat.id,
+                                preselectedVariantId: v?.id,
+                              ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: StoreColors.teal,
+                                minimumSize: const Size(0, 34),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 12),
+                                textStyle: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              child: Text(s.storeRestock),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                ],
+              );
+            }),
             if (topMoved.isNotEmpty) ...[
               const SizedBox(height: 16),
               _StoreSectionTitle(title: s.storeMostMoved),
@@ -398,7 +445,11 @@ class StoreOverviewScreen extends StatelessWidget {
                             ],
                           ),
                           Text(
-                            '${formatQty(stat.material.currentQty)} ${stat.material.unit} ${s.storeLeftSuffix}',
+                            stat.material.hasVariants
+                                ? s.storeVariantCount(
+                                    stat.material.variants.length,
+                                  )
+                                : '${stat.material.formatStock(stat.material.effectiveQty)} ${s.storeLeftSuffix}',
                             style: const TextStyle(
                               fontSize: 11.5,
                               color: StoreColors.inkMuted,

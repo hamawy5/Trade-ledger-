@@ -26,6 +26,7 @@ class _VariantDraft {
     String label = '',
     String qty = '',
     String threshold = '5',
+    this.qtyUnit,
   })  : labelCtrl = TextEditingController(text: label),
         qtyCtrl = TextEditingController(text: qty),
         thresholdCtrl = TextEditingController(text: threshold);
@@ -34,6 +35,7 @@ class _VariantDraft {
   final TextEditingController labelCtrl;
   final TextEditingController qtyCtrl;
   final TextEditingController thresholdCtrl;
+  String? qtyUnit;
 
   void dispose() {
     labelCtrl.dispose();
@@ -55,29 +57,38 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _categoryCtrl;
-  late final TextEditingController _unitCtrl;
+  late final TextEditingController _baseUnitCtrl;
   late final TextEditingController _packUnitCtrl;
-  late final TextEditingController _unitsPerPackCtrl;
+  late final TextEditingController _midUnitCtrl;
+  late final TextEditingController _midsPerPackCtrl;
+  late final TextEditingController _unitsPerInnerCtrl;
   late final TextEditingController _openingQtyCtrl;
   late final TextEditingController _thresholdCtrl;
   late final TextEditingController _noteCtrl;
+
   final List<_VariantDraft> _variants = [];
-  bool _usePackConversion = false;
+  bool _multiUnitMode = false;
+  bool _hasMidLevel = false;
   bool _useVariants = false;
   bool _saving = false;
+  String? _openingUnit;
+  String? _inlineError;
 
-  static const _commonUnits = [
+  static const _singleUnits = [
     'pcs',
-    'kg',
-    'g',
-    'm',
     'bag',
     'bar',
     'roll',
+    'kg',
+    'g',
+    'm',
     'gallon',
     'box',
     'carton',
   ];
+  static const _outerUnits = ['carton', 'bag', 'box', 'bundle', 'sack', 'drum'];
+  static const _middleUnits = ['packet', 'pack', 'inner box', 'dozen', 'tray'];
+  static const _baseUnits = ['pcs', 'kg', 'g', 'm', 'L', 'sheet', 'bar', 'roll'];
 
   @override
   void initState() {
@@ -85,12 +96,37 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
     _categoryCtrl = TextEditingController(text: e?.category ?? '');
-    _unitCtrl = TextEditingController(text: e?.unit ?? 'pcs');
-    _packUnitCtrl = TextEditingController(text: e?.packUnit ?? '');
-    _unitsPerPackCtrl = TextEditingController(
-      text: e != null && e.unitsPerPack > 1 ? formatQty(e.unitsPerPack) : '',
+
+    final hadMulti = e?.hasMultiUnit ?? false;
+    final hadSameUnitMistake = e != null &&
+        e.packUnit.trim().isNotEmpty &&
+        e.packUnit.trim().toLowerCase() == e.unit.trim().toLowerCase() &&
+        e.unitsPerPack > 1;
+
+    _multiUnitMode = hadMulti || hadSameUnitMistake;
+    _hasMidLevel = e?.hasMidUnit ?? false;
+
+    _baseUnitCtrl = TextEditingController(
+      text: hadSameUnitMistake ? 'pcs' : (e?.unit ?? 'pcs'),
     );
-    _usePackConversion = e?.hasPackUnit ?? false;
+    _packUnitCtrl = TextEditingController(
+      text: e != null && e.packUnit.trim().isNotEmpty ? e.packUnit : 'carton',
+    );
+    _midUnitCtrl = TextEditingController(
+      text: e != null && e.midUnit.trim().isNotEmpty ? e.midUnit : 'packet',
+    );
+
+    if (e != null && e.hasPackUnit && e.hasMidUnit) {
+      _midsPerPackCtrl = TextEditingController(text: formatQty(e.midsPerPack));
+      _unitsPerInnerCtrl = TextEditingController(text: formatQty(e.unitsPerMid));
+    } else if (e != null && (e.hasPackUnit || hadSameUnitMistake)) {
+      _midsPerPackCtrl = TextEditingController(text: '4');
+      _unitsPerInnerCtrl =
+          TextEditingController(text: formatQty(e.unitsPerPack));
+    } else {
+      _midsPerPackCtrl = TextEditingController(text: '4');
+      _unitsPerInnerCtrl = TextEditingController(text: '');
+    }
 
     _openingQtyCtrl = TextEditingController(
       text: e != null ? formatQty(e.currentQty) : '',
@@ -99,6 +135,7 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
       text: formatQty(e?.lowStockThreshold ?? 5),
     );
     _noteCtrl = TextEditingController(text: e?.notes ?? '');
+    _openingUnit = _multiUnitMode ? _packUnitCtrl.text : _baseUnitCtrl.text;
 
     if (e != null && e.variants.isNotEmpty) {
       _useVariants = true;
@@ -108,6 +145,7 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
           label: v.label,
           qty: formatQty(v.currentQty),
           threshold: formatQty(v.lowStockThreshold),
+          qtyUnit: _baseUnitCtrl.text,
         ));
       }
     }
@@ -117,9 +155,11 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
   void dispose() {
     _nameCtrl.dispose();
     _categoryCtrl.dispose();
-    _unitCtrl.dispose();
+    _baseUnitCtrl.dispose();
     _packUnitCtrl.dispose();
-    _unitsPerPackCtrl.dispose();
+    _midUnitCtrl.dispose();
+    _midsPerPackCtrl.dispose();
+    _unitsPerInnerCtrl.dispose();
     _openingQtyCtrl.dispose();
     _thresholdCtrl.dispose();
     _noteCtrl.dispose();
@@ -129,47 +169,121 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
     super.dispose();
   }
 
+  String get _cleanBase =>
+      _baseUnitCtrl.text.trim().isEmpty ? 'pcs' : _baseUnitCtrl.text.trim();
+  String get _cleanOuter => _packUnitCtrl.text.trim().isEmpty
+      ? 'carton'
+      : _packUnitCtrl.text.trim();
+  String get _cleanMid =>
+      _midUnitCtrl.text.trim().isEmpty ? 'packet' : _midUnitCtrl.text.trim();
+
+  double get _parsedMidsPerPack =>
+      double.tryParse(_midsPerPackCtrl.text.replaceAll(',', '').trim()) ?? 0;
+  double get _parsedUnitsPerInner =>
+      double.tryParse(_unitsPerInnerCtrl.text.replaceAll(',', '').trim()) ?? 0;
+
+  double get _computedUnitsPerPack {
+    if (!_multiUnitMode) return 1;
+    if (_hasMidLevel) return _parsedMidsPerPack * _parsedUnitsPerInner;
+    return _parsedUnitsPerInner;
+  }
+
+  double _factorForDraftUnit(String? u) {
+    if (!_multiUnitMode || u == null) return 1;
+    final norm = u.trim().toLowerCase();
+    if (norm == _cleanOuter.toLowerCase() && _computedUnitsPerPack > 1) {
+      return _computedUnitsPerPack;
+    }
+    if (_hasMidLevel &&
+        norm == _cleanMid.toLowerCase() &&
+        _parsedUnitsPerInner > 1) {
+      return _parsedUnitsPerInner;
+    }
+    return 1;
+  }
+
+  List<String> get _draftUnitChoices {
+    if (!_multiUnitMode) return [_cleanBase];
+    final choices = <String>[];
+    final seen = <String>{};
+    for (final u in [
+      _cleanOuter,
+      if (_hasMidLevel) _cleanMid,
+      _cleanBase,
+    ]) {
+      if (u.isNotEmpty && seen.add(u.toLowerCase())) {
+        choices.add(u);
+      }
+    }
+    return choices;
+  }
+
   void _addVariantRow() {
     setState(() {
       _variants.add(_VariantDraft(
         id: 'var_${DateTime.now().microsecondsSinceEpoch}_${_variants.length}',
+        qtyUnit: _baseUnitCtrl.text.trim().isEmpty
+            ? 'pcs'
+            : _baseUnitCtrl.text.trim(),
       ));
     });
   }
 
   Future<void> _submit() async {
+    setState(() => _inlineError = null);
     if (!_formKey.currentState!.validate()) return;
+
     final controller = context.read<LedgerController>();
     final s = controller.strings;
 
-    final baseUnit =
-        _unitCtrl.text.trim().isEmpty ? 'pcs' : _unitCtrl.text.trim();
-    final packUnit = _usePackConversion ? _packUnitCtrl.text.trim() : '';
-    final unitsPerPack = _usePackConversion
-        ? (double.tryParse(_unitsPerPackCtrl.text.replaceAll(',', '').trim()) ??
-            1)
-        : 1.0;
+    if (_multiUnitMode) {
+      final base = _cleanBase.toLowerCase();
+      final outer = _cleanOuter.toLowerCase();
+      final mid = _cleanMid.toLowerCase();
+      if (base == outer || (_hasMidLevel && (mid == base || mid == outer))) {
+        setState(() => _inlineError = s.storeUnitsMustDiffer);
+        return;
+      }
+      if (_parsedUnitsPerInner <= 1 ||
+          (_hasMidLevel && _parsedMidsPerPack <= 1)) {
+        setState(() => _inlineError = s.storeEnterCountGreaterOne);
+        return;
+      }
+    }
 
-    final qty =
-        double.tryParse(_openingQtyCtrl.text.replaceAll(',', '').trim()) ?? 0;
-    final threshold =
+    final baseUnit = _cleanBase;
+    final packUnit = _multiUnitMode ? _cleanOuter : '';
+    final midUnit = _multiUnitMode && _hasMidLevel ? _cleanMid : '';
+    final unitsPerMid = _multiUnitMode && _hasMidLevel ? _parsedUnitsPerInner : 1.0;
+    final unitsPerPack = _multiUnitMode ? _computedUnitsPerPack : 1.0;
+
+    final rawThreshold =
         double.tryParse(_thresholdCtrl.text.replaceAll(',', '').trim()) ?? 5;
+    final openingRaw =
+        double.tryParse(_openingQtyCtrl.text.replaceAll(',', '').trim()) ?? 0;
+    final openingInBase =
+        openingRaw * _factorForDraftUnit(_openingUnit ?? baseUnit);
 
     final parsedVariants = _useVariants
         ? _variants
             .where((v) => v.labelCtrl.text.trim().isNotEmpty)
-            .map((v) => StoreVariant(
-                  id: v.id,
-                  label: v.labelCtrl.text.trim(),
-                  currentQty: double.tryParse(
-                        v.qtyCtrl.text.replaceAll(',', '').trim(),
-                      ) ??
-                      0,
-                  lowStockThreshold: double.tryParse(
-                        v.thresholdCtrl.text.replaceAll(',', '').trim(),
-                      ) ??
-                      threshold,
-                ))
+            .map((v) {
+              final rawQ = double.tryParse(
+                    v.qtyCtrl.text.replaceAll(',', '').trim(),
+                  ) ??
+                  0;
+              final qtyInBase = rawQ * _factorForDraftUnit(v.qtyUnit);
+              final thresh = double.tryParse(
+                    v.thresholdCtrl.text.replaceAll(',', '').trim(),
+                  ) ??
+                  rawThreshold;
+              return StoreVariant(
+                id: v.id,
+                label: v.labelCtrl.text.trim(),
+                currentQty: qtyInBase,
+                lowStockThreshold: thresh < 0 ? 0 : thresh,
+              );
+            })
             .toList()
         : const <StoreVariant>[];
 
@@ -180,10 +294,12 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
         name: _nameCtrl.text,
         category: _categoryCtrl.text,
         unit: baseUnit,
+        midUnit: midUnit,
+        unitsPerMid: unitsPerMid,
         packUnit: packUnit,
         unitsPerPack: unitsPerPack,
-        openingQty: qty,
-        lowStockThreshold: threshold,
+        openingQty: openingInBase,
+        lowStockThreshold: rawThreshold,
         variants: parsedVariants,
         notes: _noteCtrl.text,
       );
@@ -194,9 +310,11 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
         name: _nameCtrl.text.trim(),
         category: _categoryCtrl.text.trim(),
         unit: baseUnit,
+        midUnit: midUnit,
+        unitsPerMid: unitsPerMid,
         packUnit: packUnit,
-        unitsPerPack: packUnit.isNotEmpty && unitsPerPack > 1 ? unitsPerPack : 1,
-        lowStockThreshold: threshold < 0 ? 0 : threshold,
+        unitsPerPack: unitsPerPack,
+        lowStockThreshold: rawThreshold < 0 ? 0 : rawThreshold,
         currentQty: parsedVariants.isNotEmpty
             ? totalFromVariants
             : widget.existing!.currentQty,
@@ -218,14 +336,26 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
     final s = context.watch<LedgerController>().strings;
     final inset = MediaQuery.of(context).viewInsets.bottom;
     final isNew = widget.existing == null;
-    final baseUnitLabel =
-        _unitCtrl.text.trim().isEmpty ? 'pcs' : _unitCtrl.text.trim();
-    final packUnitLabel = _packUnitCtrl.text.trim().isEmpty
-        ? 'carton'
-        : _packUnitCtrl.text.trim();
+
+    final choices = _draftUnitChoices;
+    if (_openingUnit == null || !choices.contains(_openingUnit)) {
+      _openingUnit = choices.first;
+    }
+
+    final previewText = _multiUnitMode
+        ? (_hasMidLevel
+            ? '1 $_cleanOuter = ${_parsedMidsPerPack > 0 ? formatQty(_parsedMidsPerPack) : "?"} $_cleanMid = ${_computedUnitsPerPack > 0 ? formatQty(_computedUnitsPerPack) : "?"} $_cleanBase'
+            : '1 $_cleanOuter = ${_parsedUnitsPerInner > 0 ? formatQty(_parsedUnitsPerInner) : "?"} $_cleanBase')
+        : '1 $_cleanBase';
+
+    final unitConflict = _multiUnitMode &&
+        (_cleanBase.toLowerCase() == _cleanOuter.toLowerCase() ||
+            (_hasMidLevel &&
+                (_cleanMid.toLowerCase() == _cleanBase.toLowerCase() ||
+                    _cleanMid.toLowerCase() == _cleanOuter.toLowerCase())));
 
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + inset),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + inset),
       child: Form(
         key: _formKey,
         child: Column(
@@ -242,7 +372,7 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
                 labelText: s.storeFieldName,
-                hintText: 'e.g. Lead Roll, Screws, Cement',
+                hintText: 'e.g. Lead Roll, LG Back Light, Cement',
                 prefixIcon: const Icon(Icons.inventory_2_outlined),
               ),
               validator: (v) =>
@@ -254,161 +384,66 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
                 labelText: s.storeFieldCategory,
-                hintText: 'Cement, Steel, Hardware...',
+                hintText: 'Cement, Steel, IC, Lighting...',
                 prefixIcon: const Icon(Icons.category_outlined),
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              s.storeBaseUnitLabel,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: StoreColors.inkSecondary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: _commonUnits.map((u) {
-                final selected = _unitCtrl.text.trim().toLowerCase() == u;
-                return ChoiceChip(
-                  label: Text(u),
-                  selected: selected,
-                  onSelected: (_) => setState(() => _unitCtrl.text = u),
-                  selectedColor: StoreColors.tealSoft,
-                  showCheckmark: false,
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? StoreColors.teal : StoreColors.inkSecondary,
-                  ),
-                  side: BorderSide(
-                    color: selected ? StoreColors.teal : StoreColors.border,
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _unitCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                labelText: s.storeBaseUnitLabel,
-                prefixIcon: const Icon(Icons.straighten_rounded),
-              ),
-            ),
-            const SizedBox(height: 12),
-            // Optional Pack / Box Conversion (e.g. 1 carton = 24 pcs)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: StoreColors.canvas,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: _usePackConversion
-                      ? StoreColors.teal.withAlpha(110)
-                      : StoreColors.border,
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              s.storePackUnitSection,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: StoreColors.ink,
-                              ),
-                            ),
-                            Text(
-                              s.storePackUnitDesc,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: StoreColors.inkMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Switch(
-                        value: _usePackConversion,
-                        activeThumbColor: StoreColors.teal,
-                        onChanged: (v) {
-                          setState(() {
-                            _usePackConversion = v;
-                            if (v && _packUnitCtrl.text.trim().isEmpty) {
-                              _packUnitCtrl.text = 'carton';
-                            }
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                  if (_usePackConversion) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextFormField(
-                            controller: _packUnitCtrl,
-                            onChanged: (_) => setState(() {}),
-                            decoration: InputDecoration(
-                              labelText: s.storePackUnitLabel,
-                              hintText: 'carton',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextFormField(
-                            controller: _unitsPerPackCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: InputDecoration(
-                              labelText: s.storePerPackLabel(
-                                packUnitLabel,
-                                baseUnitLabel,
-                              ),
-                              hintText: '24',
-                              isDense: true,
-                            ),
-                            validator: (v) {
-                              if (!_usePackConversion) return null;
-                              final n = double.tryParse(
-                                (v ?? '').replaceAll(',', '').trim(),
-                              );
-                              if (n == null || n <= 1) return '> 1';
-                              return null;
-                            },
-                          ),
-                        ),
-                      ],
+            const SizedBox(height: 16),
+            // Clear Mode Switch: Single Unit vs Pack Conversion
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.straighten_rounded, size: 16),
+                    label: Text(
+                      s.storeSingleUnitMode,
+                      style: const TextStyle(fontSize: 12.5),
                     ),
-                  ],
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.layers_outlined, size: 16),
+                    label: Text(
+                      s.storePackConversionMode,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  ),
                 ],
+                selected: {_multiUnitMode},
+                onSelectionChanged: (v) {
+                  setState(() {
+                    _multiUnitMode = v.first;
+                    _inlineError = null;
+                    if (_multiUnitMode &&
+                        _packUnitCtrl.text.trim().toLowerCase() ==
+                            _baseUnitCtrl.text.trim().toLowerCase()) {
+                      _baseUnitCtrl.text = 'pcs';
+                    }
+                    _openingUnit = _draftUnitChoices.first;
+                  });
+                },
               ),
             ),
             const SizedBox(height: 12),
-            // Optional Variants / Sizes (e.g. Lead Roll: 150g, 200g, 250g)
+            AnimatedSize(
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOutCubic,
+              child: !_multiUnitMode
+                  ? _buildSingleUnitCard(s)
+                  : _buildMultiUnitBuilder(s, previewText, unitConflict),
+            ),
+            const SizedBox(height: 14),
+            // Variants / Sizes Card (Redesigned stacked mini-cards)
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: StoreColors.canvas,
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(16),
                 border: Border.all(
                   color: _useVariants
-                      ? StoreColors.teal.withAlpha(110)
+                      ? StoreColors.teal.withAlpha(115)
                       : StoreColors.border,
                 ),
               ),
@@ -417,6 +452,23 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                 children: [
                   Row(
                     children: [
+                      Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: _useVariants
+                              ? StoreColors.tealSoft
+                              : StoreColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Icon(
+                          Icons.tune_rounded,
+                          size: 18,
+                          color: _useVariants
+                              ? StoreColors.teal
+                              : StoreColors.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -424,8 +476,8 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                             Text(
                               s.storeVariantsSection,
                               style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
                                 color: StoreColors.ink,
                               ),
                             ),
@@ -454,123 +506,241 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                     ],
                   ),
                   if (_useVariants) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     ...List.generate(_variants.length, (i) {
                       final v = _variants[i];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
+                      final vUnit = choices.contains(v.qtyUnit)
+                          ? v.qtyUnit!
+                          : _cleanBase;
+                      final vRawQty = double.tryParse(
+                            v.qtyCtrl.text.replaceAll(',', '').trim(),
+                          ) ??
+                          0;
+                      final vBaseQty = vRawQty * _factorForDraftUnit(vUnit);
+
+                      return Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: StoreColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: StoreColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              flex: 3,
-                              child: TextField(
-                                controller: v.labelCtrl,
-                                decoration: InputDecoration(
-                                  labelText: s.storeVariantLabelHint,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: StoreColors.tealSoft,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '#${i + 1}',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: StoreColors.teal,
+                                    ),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (_variants.length > 1)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    color: StoreColors.terracotta,
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 19,
+                                    ),
+                                    onPressed: () {
+                                      setState(() {
+                                        final removed = _variants.removeAt(i);
+                                        removed.dispose();
+                                      });
+                                    },
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: v.labelCtrl,
+                              decoration: InputDecoration(
+                                labelText: s.storeVariantNameLabel,
+                                hintText: s.storeVariantLabelHint,
+                                isDense: true,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: v.qtyCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                    decoration: InputDecoration(
+                                      labelText: s.storeQtyLabel,
+                                      suffixText: _multiUnitMode ? null : _cleanBase,
+                                      isDense: true,
+                                    ),
+                                  ),
+                                ),
+                                if (_multiUnitMode) ...[
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 112,
+                                    child: DropdownButtonFormField<String>(
+                                      initialValue: vUnit,
+                                      isExpanded: true,
+                                      decoration: InputDecoration(
+                                        labelText: s.storeUnitLabel,
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 12,
+                                        ),
+                                      ),
+                                      items: choices
+                                          .map(
+                                            (u) => DropdownMenuItem(
+                                              value: u,
+                                              child: Text(
+                                                u,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (val) =>
+                                          setState(() => v.qtyUnit = val),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (_multiUnitMode &&
+                                vRawQty > 0 &&
+                                vUnit.toLowerCase() != _cleanBase.toLowerCase())
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  '${formatQty(vRawQty)} $vUnit = ${formatQty(vBaseQty)} $_cleanBase',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: StoreColors.teal,
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              flex: 2,
-                              child: TextField(
-                                controller: v.qtyCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                                decoration: InputDecoration(
-                                  labelText: s.storeQtyLabel,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: v.thresholdCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: InputDecoration(
+                                labelText:
+                                    '${s.storeThresholdLabel} ($_cleanBase)',
+                                isDense: true,
+                                prefixIcon: const Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 17,
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              flex: 2,
-                              child: TextField(
-                                controller: v.thresholdCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                                decoration: InputDecoration(
-                                  labelText: s.storeLowStock,
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 10,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (_variants.length > 1)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                color: StoreColors.terracotta,
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                onPressed: () {
-                                  setState(() {
-                                    final removed = _variants.removeAt(i);
-                                    removed.dispose();
-                                  });
-                                },
-                              ),
                           ],
                         ),
                       );
                     }),
-                    TextButton.icon(
-                      onPressed: _addVariantRow,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _addVariantRow,
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                        ),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(s.storeAddVariant),
                       ),
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: Text(s.storeAddVariant),
                     ),
                   ],
                 ],
               ),
             ),
             if (!_useVariants) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  if (isNew) ...[
+              const SizedBox(height: 14),
+              if (isNew) ...[
+                Row(
+                  children: [
                     Expanded(
                       child: TextFormField(
                         controller: _openingQtyCtrl,
+                        onChanged: (_) => setState(() {}),
                         keyboardType: const TextInputType.numberWithOptions(
                           decimal: true,
                         ),
                         decoration: InputDecoration(
-                          labelText: '${s.storeFieldOpeningQty} ($baseUnitLabel)',
+                          labelText: s.storeFieldOpeningQty,
+                          suffixText: _multiUnitMode ? null : _cleanBase,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    if (_multiUnitMode) ...[
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 118,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _openingUnit,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: s.storeUnitLabel,
+                          ),
+                          items: choices
+                              .map(
+                                (u) => DropdownMenuItem(
+                                  value: u,
+                                  child: Text(u, overflow: TextOverflow.ellipsis),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) =>
+                              setState(() => _openingUnit = val),
+                        ),
+                      ),
+                    ],
                   ],
-                  Expanded(
-                    child: TextFormField(
-                      controller: _thresholdCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        labelText: '${s.storeFieldAlertAt} ($baseUnitLabel)',
-                      ),
-                    ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextFormField(
+                controller: _thresholdCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: '${s.storeFieldAlertAt} ($_cleanBase)',
+                  prefixIcon: const Icon(
+                    Icons.notifications_active_outlined,
+                    size: 18,
                   ),
-                ],
+                ),
               ),
             ],
             const SizedBox(height: 12),
@@ -579,6 +749,28 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
               maxLines: 2,
               decoration: InputDecoration(labelText: s.fieldNote),
             ),
+            if (_inlineError != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: StoreColors.terracottaSoft,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: StoreColors.terracotta.withAlpha(90),
+                  ),
+                ),
+                child: Text(
+                  _inlineError!,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: StoreColors.terracotta,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 18),
             SizedBox(
               width: double.infinity,
@@ -591,6 +783,411 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildSingleUnitCard(dynamic s) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: StoreColors.canvas,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: StoreColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.storeFieldUnit,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: StoreColors.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _singleUnits.map((u) {
+              final selected =
+                  _baseUnitCtrl.text.trim().toLowerCase() == u.toLowerCase();
+              return ChoiceChip(
+                label: Text(u),
+                selected: selected,
+                onSelected: (_) => setState(() => _baseUnitCtrl.text = u),
+                selectedColor: StoreColors.tealSoft,
+                showCheckmark: false,
+                visualDensity: VisualDensity.compact,
+                labelStyle: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? StoreColors.teal : StoreColors.inkSecondary,
+                ),
+                side: BorderSide(
+                  color: selected ? StoreColors.teal : StoreColors.border,
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 10),
+          TextFormField(
+            controller: _baseUnitCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: s.storeCustomUnitHint,
+              prefixIcon: const Icon(Icons.straighten_rounded, size: 18),
+              isDense: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMultiUnitBuilder(
+    dynamic s,
+    String previewText,
+    bool unitConflict,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: StoreColors.canvas,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: unitConflict
+              ? StoreColors.terracotta.withAlpha(140)
+              : StoreColors.teal.withAlpha(115),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: StoreColors.tealSoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(
+                  Icons.layers_outlined,
+                  size: 18,
+                  color: StoreColors.teal,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.storePackUnitSection,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: StoreColors.ink,
+                      ),
+                    ),
+                    Text(
+                      s.storePackUnitDesc,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: StoreColors.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Level 1: Outer / Bulk Unit
+          _UnitStepHeader(step: '1', label: s.storeOuterUnitLabel),
+          const SizedBox(height: 6),
+          _UnitChipPicker(
+            options: _outerUnits,
+            currentValue: _packUnitCtrl.text,
+            accent: StoreColors.ochre,
+            softBg: StoreColors.ochreSoft,
+            onPicked: (u) => setState(() {
+              _packUnitCtrl.text = u;
+              _inlineError = null;
+            }),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _packUnitCtrl,
+            onChanged: (_) => setState(() => _inlineError = null),
+            decoration: InputDecoration(
+              labelText: s.storeOuterUnitLabel,
+              isDense: true,
+              prefixIcon: const Icon(Icons.inventory_rounded, size: 18),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Optional Middle Tier: Inner Packet / Box Level
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: StoreColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _hasMidLevel
+                    ? StoreColors.teal.withAlpha(90)
+                    : StoreColors.border,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.storeMiddleUnitToggle,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: StoreColors.ink,
+                    ),
+                  ),
+                ),
+                Switch(
+                  value: _hasMidLevel,
+                  activeThumbColor: StoreColors.teal,
+                  onChanged: (v) => setState(() {
+                    _hasMidLevel = v;
+                    _inlineError = null;
+                  }),
+                ),
+              ],
+            ),
+          ),
+          if (_hasMidLevel) ...[
+            const SizedBox(height: 12),
+            _UnitStepHeader(step: '2', label: s.storeMiddleUnitLabel),
+            const SizedBox(height: 6),
+            _UnitChipPicker(
+              options: _middleUnits,
+              currentValue: _midUnitCtrl.text,
+              accent: StoreColors.teal,
+              softBg: StoreColors.tealSoft,
+              onPicked: (u) => setState(() {
+                _midUnitCtrl.text = u;
+                _inlineError = null;
+              }),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _midUnitCtrl,
+              onChanged: (_) => setState(() => _inlineError = null),
+              decoration: InputDecoration(
+                labelText: s.storeMiddleUnitLabel,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _midsPerPackCtrl,
+              onChanged: (_) => setState(() => _inlineError = null),
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: s.storeCountPerUnit(_cleanMid, _cleanOuter),
+                hintText: '4',
+                isDense: true,
+                prefixIcon: const Icon(Icons.close_rounded, size: 17),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          // Final Level: Smallest Unit
+          _UnitStepHeader(
+            step: _hasMidLevel ? '3' : '2',
+            label: s.storeSmallestUnitLabel,
+          ),
+          const SizedBox(height: 6),
+          _UnitChipPicker(
+            options: _baseUnits,
+            currentValue: _baseUnitCtrl.text,
+            accent: StoreColors.teal,
+            softBg: StoreColors.tealSoft,
+            onPicked: (u) => setState(() {
+              _baseUnitCtrl.text = u;
+              _inlineError = null;
+            }),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _baseUnitCtrl,
+            onChanged: (_) => setState(() => _inlineError = null),
+            decoration: InputDecoration(
+              labelText: s.storeSmallestUnitLabel,
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _unitsPerInnerCtrl,
+            onChanged: (_) => setState(() => _inlineError = null),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: s.storeCountPerUnit(
+                _cleanBase,
+                _hasMidLevel ? _cleanMid : _cleanOuter,
+              ),
+              hintText: _hasMidLevel ? '10' : '24',
+              isDense: true,
+              prefixIcon: const Icon(Icons.close_rounded, size: 17),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Live Conversion Preview Banner
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: unitConflict
+                  ? StoreColors.terracottaSoft
+                  : StoreColors.tealSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: (unitConflict
+                        ? StoreColors.terracotta
+                        : StoreColors.teal)
+                    .withAlpha(80),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  unitConflict
+                      ? Icons.error_outline_rounded
+                      : Icons.check_circle_outline_rounded,
+                  size: 18,
+                  color: unitConflict
+                      ? StoreColors.terracotta
+                      : StoreColors.teal,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.storeLivePreview,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: unitConflict
+                              ? StoreColors.terracotta
+                              : StoreColors.teal,
+                        ),
+                      ),
+                      Text(
+                        unitConflict ? s.storeUnitsMustDiffer : previewText,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: unitConflict
+                              ? StoreColors.terracotta
+                              : StoreColors.tealDark,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnitStepHeader extends StatelessWidget {
+  const _UnitStepHeader({required this.step, required this.label});
+
+  final String step;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 20,
+          height: 20,
+          alignment: Alignment.center,
+          decoration: const BoxDecoration(
+            color: StoreColors.teal,
+            shape: BoxShape.circle,
+          ),
+          child: Text(
+            step,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const SizedBox(width: 7),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+            color: StoreColors.ink,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UnitChipPicker extends StatelessWidget {
+  const _UnitChipPicker({
+    required this.options,
+    required this.currentValue,
+    required this.accent,
+    required this.softBg,
+    required this.onPicked,
+  });
+
+  final List<String> options;
+  final String currentValue;
+  final Color accent;
+  final Color softBg;
+  final ValueChanged<String> onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final norm = currentValue.trim().toLowerCase();
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: options.map((u) {
+        final selected = norm == u.toLowerCase();
+        return ChoiceChip(
+          label: Text(u),
+          selected: selected,
+          onSelected: (_) => onPicked(u),
+          selectedColor: softBg,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          labelStyle: TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? accent : StoreColors.inkSecondary,
+          ),
+          side: BorderSide(
+            color: selected ? accent : StoreColors.border,
+          ),
+        );
+      }).toList(),
     );
   }
 }

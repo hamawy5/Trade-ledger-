@@ -1393,6 +1393,8 @@ class LedgerController extends ChangeNotifier {
     required String name,
     String category = '',
     String unit = 'pcs',
+    String midUnit = '',
+    double unitsPerMid = 1,
     String packUnit = '',
     double unitsPerPack = 1,
     double lowStockThreshold = 5,
@@ -1400,15 +1402,27 @@ class LedgerController extends ChangeNotifier {
     List<StoreVariant> variants = const [],
     String notes = '',
   }) async {
+    final cleanBase = unit.trim().isEmpty ? 'pcs' : unit.trim();
     final cleanPack = packUnit.trim();
-    final cleanFactor = cleanPack.isNotEmpty && unitsPerPack > 1 ? unitsPerPack : 1.0;
+    final validPack = cleanPack.isNotEmpty &&
+        cleanPack.toLowerCase() != cleanBase.toLowerCase() &&
+        unitsPerPack > 1;
+    final cleanMid = midUnit.trim();
+    final validMid = cleanMid.isNotEmpty &&
+        cleanMid.toLowerCase() != cleanBase.toLowerCase() &&
+        cleanMid.toLowerCase() != cleanPack.toLowerCase() &&
+        unitsPerMid > 1 &&
+        (!validPack || unitsPerPack > unitsPerMid);
+
     final draft = StoreMaterial(
       id: _nextId('mat'),
       name: name.trim(),
       category: category.trim(),
-      unit: unit.trim().isEmpty ? 'pcs' : unit.trim(),
-      packUnit: cleanPack,
-      unitsPerPack: cleanFactor,
+      unit: cleanBase,
+      midUnit: validMid ? cleanMid : '',
+      unitsPerMid: validMid ? unitsPerMid : 1.0,
+      packUnit: validPack ? cleanPack : '',
+      unitsPerPack: validPack ? unitsPerPack : 1.0,
       lowStockThreshold: lowStockThreshold < 0 ? 0 : lowStockThreshold,
       currentQty: variants.isNotEmpty
           ? variants.fold<double>(0, (s, v) => s + v.currentQty)
@@ -1423,6 +1437,8 @@ class LedgerController extends ChangeNotifier {
             name: draft.name,
             category: draft.category,
             unit: draft.unit,
+            midUnit: draft.midUnit,
+            unitsPerMid: draft.unitsPerMid,
             packUnit: draft.packUnit,
             unitsPerPack: draft.unitsPerPack,
             lowStockThreshold: draft.lowStockThreshold,
@@ -1465,7 +1481,7 @@ class LedgerController extends ChangeNotifier {
   }
 
   /// Creates a multi-item IN / OUT / Adjustment voucher supporting:
-  /// • Pack/unit conversion (enter `1 carton` → converts to `24 pcs`, exit `1 pcs` → leaves `23 pcs`)
+  /// • 2-tier or 3-tier unit conversion (`carton → packet → pcs`)
   /// • Material variants (e.g. `Lead Roll` → `150g`, `200g`, `250g`)
   Future<({StoreVoucher? voucher, String? error})> createStoreVoucher({
     required StoreMovementType type,
@@ -1497,13 +1513,8 @@ class LedgerController extends ChangeNotifier {
       final variant = mat.hasVariants
           ? (mat.variantById(line.variantId) ?? mat.variants.first)
           : null;
-      final enteredUnit =
-          (line.unit != null && line.unit!.trim().isNotEmpty)
-              ? line.unit!.trim()
-              : mat.unit;
-      final usePack = mat.hasPackUnit &&
-          enteredUnit.toLowerCase() == mat.packUnit.toLowerCase();
-      final factor = usePack ? mat.unitsPerPack : 1.0;
+      final resolvedUnit = mat.resolveUnitName(line.unit);
+      final factor = mat.factorForUnit(resolvedUnit);
 
       final signedEnteredQty = type == StoreMovementType.stockIn
           ? line.qty.abs()
@@ -1521,7 +1532,7 @@ class LedgerController extends ChangeNotifier {
         variantId: variant?.id ?? '',
         variantLabel: variant?.label ?? '',
         unit: mat.unit,
-        enteredUnit: usePack ? mat.packUnit : mat.unit,
+        enteredUnit: resolvedUnit,
         enteredQty: signedEnteredQty,
         qtyDelta: baseDelta,
       ));

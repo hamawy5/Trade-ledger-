@@ -361,219 +361,500 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
               ),
             )
           else
-            ...filtered.map((mat) {
-              final accent = mat.isFinished
-                  ? StoreColors.terracotta
-                  : mat.isLowStock
-                      ? StoreColors.ochre
-                      : StoreColors.teal;
-              final bg = mat.isFinished
-                  ? StoreColors.terracottaSoft
-                  : mat.isLowStock
-                      ? StoreColors.ochreSoft
-                      : StoreColors.tealSoft;
-              final statusLabel = mat.isFinished
-                  ? s.storeFinished
-                  : mat.isLowStock
-                      ? s.storeLowStock
-                      : s.storeInStock;
-
-              return Padding(
+            ...filtered.map(
+              (mat) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: InkWell(
-                  onTap: () => _openMaterialHistory(mat),
-                  borderRadius: BorderRadius.circular(16),
-                  child: Ink(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: StoreColors.surface,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: mat.isFinished
-                            ? StoreColors.terracotta.withAlpha(90)
-                            : StoreColors.border,
-                      ),
-                    ),
+                child: _MaterialCard(
+                  material: mat,
+                  onTapHeader: () => _openMaterialHistory(mat),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MaterialCard extends StatefulWidget {
+  const _MaterialCard({
+    required this.material,
+    required this.onTapHeader,
+  });
+
+  final StoreMaterial material;
+  final VoidCallback onTapHeader;
+
+  @override
+  State<_MaterialCard> createState() => _MaterialCardState();
+}
+
+class _MaterialCardState extends State<_MaterialCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<LedgerController>().strings;
+    final mat = widget.material;
+
+    final accent = mat.isFinished
+        ? StoreColors.terracotta
+        : mat.isLowStock
+            ? StoreColors.ochre
+            : StoreColors.teal;
+    final bg = mat.isFinished
+        ? StoreColors.terracottaSoft
+        : mat.isLowStock
+            ? StoreColors.ochreSoft
+            : StoreColors.tealSoft;
+    final statusLabel = mat.isFinished
+        ? s.storeFinished
+        : mat.isLowStock
+            ? s.storeLowStock
+            : s.storeInStock;
+
+    final convLine = mat.formatConversionLine(mat.effectiveQty);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: StoreColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: _expanded
+              ? StoreColors.teal.withAlpha(115)
+              : mat.isFinished
+                  ? StoreColors.terracotta.withAlpha(90)
+                  : StoreColors.border,
+          width: _expanded ? 1.3 : 1,
+        ),
+        boxShadow: _expanded
+            ? [
+                BoxShadow(
+                  color: StoreColors.teal.withAlpha(18),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Main card header (tapping opens material history / edit / delete)
+          InkWell(
+            onTap: widget.onTapHeader,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    mat.name,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w800,
-                                      color: StoreColors.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      if (mat.category.isNotEmpty)
-                                        Text(
-                                          mat.category,
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: StoreColors.inkMuted,
-                                          ),
-                                        ),
-                                      StatusBadge(
-                                        label: statusLabel,
-                                        color: accent,
-                                        background: bg,
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
+                        Text(
+                          mat.name,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: StoreColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        if (mat.hasVariants)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (mat.category.isNotEmpty)
                                 Text(
-                                  mat.hasPackUnit
-                                      ? mat.formatStock(mat.effectiveQty)
-                                      : formatQty(mat.effectiveQty),
-                                  style: AppTextStyles.money.copyWith(
-                                    fontSize: mat.hasPackUnit ? 14.5 : 22,
-                                    color: accent,
-                                  ),
-                                ),
-                                Text(
-                                  mat.hasPackUnit
-                                      ? '(${formatQty(mat.effectiveQty)} ${mat.unit} · 1 ${mat.packUnit}=${formatQty(mat.unitsPerPack)})'
-                                      : '${mat.unit} ${s.storeLeftSuffix}',
+                                  mat.category,
                                   style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 12,
                                     color: StoreColors.inkMuted,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        if (mat.hasVariants) ...[
-                          const SizedBox(height: 8),
+                              if (mat.inStockVariantCount > 0)
+                                StatusBadge(
+                                  label: s.storeInStockCount(
+                                    mat.inStockVariantCount,
+                                  ),
+                                  color: StoreColors.teal,
+                                  background: StoreColors.tealSoft,
+                                ),
+                              if (mat.lowVariantCount > 0)
+                                StatusBadge(
+                                  label: s.storeLowCount(mat.lowVariantCount),
+                                  color: StoreColors.ochre,
+                                  background: StoreColors.ochreSoft,
+                                ),
+                              if (mat.finishedVariantCount > 0)
+                                StatusBadge(
+                                  label: s.storeOutCount(
+                                    mat.finishedVariantCount,
+                                  ),
+                                  color: StoreColors.terracotta,
+                                  background: StoreColors.terracottaSoft,
+                                ),
+                            ],
+                          )
+                        else
                           Wrap(
                             spacing: 6,
-                            runSpacing: 6,
-                            children: mat.variants.map((v) {
-                              final vAccent = v.isFinished
-                                  ? StoreColors.terracotta
-                                  : v.isLowStock
-                                      ? StoreColors.ochre
-                                      : StoreColors.teal;
-                              final vBg = v.isFinished
-                                  ? StoreColors.terracottaSoft
-                                  : v.isLowStock
-                                      ? StoreColors.ochreSoft
-                                      : StoreColors.tealSoft;
-                              return InkWell(
-                                onTap: () => showStoreVoucherSheet(
-                                  context,
-                                  initialType: v.isFinished
-                                      ? StoreMovementType.stockIn
-                                      : StoreMovementType.stockOut,
-                                  preselectedMaterialId: mat.id,
-                                  preselectedVariantId: v.id,
-                                ),
-                                borderRadius: BorderRadius.circular(8),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: vBg,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: vAccent.withAlpha(65),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    '${v.label}: ${formatQty(v.currentQty)}',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: vAccent,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (mat.category.isNotEmpty)
+                                Text(
+                                  mat.category,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: StoreColors.inkMuted,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              );
-                            }).toList(),
+                              StatusBadge(
+                                label: statusLabel,
+                                color: accent,
+                                background: bg,
+                              ),
+                            ],
                           ),
-                        ],
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => showStoreVoucherSheet(
-                                  context,
-                                  initialType: StoreMovementType.stockIn,
-                                  preselectedMaterialId: mat.id,
-                                ),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 36),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                icon: const Icon(
-                                  Icons.south_west_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  s.storeRestock,
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: mat.isFinished
-                                    ? null
-                                    : () => showStoreVoucherSheet(
-                                          context,
-                                          initialType:
-                                              StoreMovementType.stockOut,
-                                          preselectedMaterialId: mat.id,
-                                        ),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: StoreColors.ochre,
-                                  minimumSize: const Size(0, 36),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                icon: const Icon(
-                                  Icons.north_east_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  s.storeTakeOut,
-                                  style: const TextStyle(fontSize: 12.5),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 10),
+                  // Top-right area: NO summed total for multi-variant items!
+                  if (mat.hasVariants)
+                    InkWell(
+                      onTap: () => setState(() => _expanded = !_expanded),
+                      borderRadius: BorderRadius.circular(14),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _expanded
+                              ? StoreColors.teal
+                              : StoreColors.tealSoft,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: StoreColors.teal.withAlpha(
+                              _expanded ? 220 : 75,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              s.storeVariantCount(mat.variants.length),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: _expanded
+                                    ? Colors.white
+                                    : StoreColors.tealDark,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            AnimatedRotation(
+                              turns: _expanded ? 0.5 : 0,
+                              duration: const Duration(milliseconds: 260),
+                              curve: Curves.easeOutCubic,
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 20,
+                                color: _expanded
+                                    ? Colors.white
+                                    : StoreColors.teal,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          mat.hasMultiUnit
+                              ? mat.formatStock(mat.effectiveQty)
+                              : formatQty(mat.effectiveQty),
+                          style: AppTextStyles.money.copyWith(
+                            fontSize: mat.hasMultiUnit ? 15 : 22,
+                            color: accent,
+                          ),
+                        ),
+                        Text(
+                          convLine.isNotEmpty
+                              ? convLine
+                              : '${mat.unit} ${s.storeLeftSuffix}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: StoreColors.inkMuted,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+          // Futuristic animated downward-expanding Variants drawer
+          if (mat.hasVariants) ...[
+            if (!_expanded)
+              InkWell(
+                onTap: () => setState(() => _expanded = true),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.subdirectory_arrow_right_rounded,
+                        size: 16,
+                        color: StoreColors.teal,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${s.storeShowVariants}'
+                        '${mat.hasMultiUnit ? " · ${mat.conversionFormula}" : ""}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: StoreColors.teal,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              );
-            }),
+              ),
+            AnimatedCrossFade(
+              firstChild: const SizedBox(width: double.infinity, height: 0),
+              secondChild: Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: StoreColors.canvas,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: StoreColors.teal.withAlpha(55)),
+                ),
+                child: Column(
+                  children: [
+                    if (mat.hasMultiUnit)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.layers_outlined,
+                              size: 14,
+                              color: StoreColors.teal,
+                            ),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                mat.conversionFormula,
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: StoreColors.tealDark,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    for (var idx = 0; idx < mat.variants.length; idx++) ...[
+                      if (idx > 0)
+                        const Divider(height: 10, color: StoreColors.border),
+                      _VariantRow(material: mat, variant: mat.variants[idx]),
+                    ],
+                  ],
+                ),
+              ),
+              crossFadeState: _expanded
+                  ? CrossFadeState.showSecond
+                  : CrossFadeState.showFirst,
+              duration: const Duration(milliseconds: 260),
+              sizeCurve: Curves.easeOutCubic,
+            ),
+          ],
+          // Action Bar
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => showStoreVoucherSheet(
+                      context,
+                      initialType: StoreMovementType.stockIn,
+                      preselectedMaterialId: mat.id,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.south_west_rounded, size: 16),
+                    label: Text(
+                      s.storeRestock,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: mat.isFinished
+                        ? null
+                        : () => showStoreVoucherSheet(
+                              context,
+                              initialType: StoreMovementType.stockOut,
+                              preselectedMaterialId: mat.id,
+                            ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: StoreColors.ochre,
+                      minimumSize: const Size(0, 36),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: const Icon(Icons.north_east_rounded, size: 16),
+                    label: Text(
+                      s.storeTakeOut,
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VariantRow extends StatelessWidget {
+  const _VariantRow({
+    required this.material,
+    required this.variant,
+  });
+
+  final StoreMaterial material;
+  final StoreVariant variant;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.read<LedgerController>().strings;
+    final vAccent = variant.isFinished
+        ? StoreColors.terracotta
+        : variant.isLowStock
+            ? StoreColors.ochre
+            : StoreColors.teal;
+    final vBg = variant.isFinished
+        ? StoreColors.terracottaSoft
+        : variant.isLowStock
+            ? StoreColors.ochreSoft
+            : StoreColors.tealSoft;
+    final vLabel = variant.isFinished
+        ? s.storeFinished
+        : variant.isLowStock
+            ? s.storeLowStock
+            : s.storeInStock;
+    final convLine = material.formatConversionLine(variant.currentQty);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: StoreColors.surface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: vAccent, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  variant.label,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: StoreColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                StatusBadge(label: vLabel, color: vAccent, background: vBg),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                material.formatStock(variant.currentQty),
+                style: AppTextStyles.money.copyWith(
+                  fontSize: 13.5,
+                  color: vAccent,
+                ),
+              ),
+              if (convLine.isNotEmpty)
+                Text(
+                  convLine,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: StoreColors.inkMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: s.storeRestock,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(),
+            color: StoreColors.teal,
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+            onPressed: () => showStoreVoucherSheet(
+              context,
+              initialType: StoreMovementType.stockIn,
+              preselectedMaterialId: material.id,
+              preselectedVariantId: variant.id,
+            ),
+          ),
+          const SizedBox(width: 2),
+          IconButton(
+            tooltip: s.storeTakeOut,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(4),
+            constraints: const BoxConstraints(),
+            color: StoreColors.ochre,
+            icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+            onPressed: variant.isFinished
+                ? null
+                : () => showStoreVoucherSheet(
+                      context,
+                      initialType: StoreMovementType.stockOut,
+                      preselectedMaterialId: material.id,
+                      preselectedVariantId: variant.id,
+                    ),
+          ),
         ],
       ),
     );

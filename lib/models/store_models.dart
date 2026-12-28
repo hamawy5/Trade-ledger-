@@ -58,12 +58,26 @@ class StoreVariant {
       );
 }
 
+class StoreUnitOption {
+  const StoreUnitOption({
+    required this.unit,
+    required this.factor,
+    required this.label,
+  });
+
+  final String unit;
+  final double factor;
+  final String label;
+}
+
 class StoreMaterial {
   const StoreMaterial({
     required this.id,
     required this.name,
     this.category = '',
     this.unit = 'pcs',
+    this.midUnit = '',
+    this.unitsPerMid = 1,
     this.packUnit = '',
     this.unitsPerPack = 1,
     this.lowStockThreshold = 5,
@@ -80,10 +94,17 @@ class StoreMaterial {
   /// Base (smallest) unit stored internally (e.g. "pcs", "kg", "m").
   final String unit;
 
-  /// Optional bulk/pack unit (e.g. "carton", "box", "bundle").
+  /// Optional middle/inner pack unit (e.g. "packet", "inner box", "dozen").
+  final String midUnit;
+
+  /// Number of base units in 1 middle unit (e.g. 10 means 1 packet = 10 pcs).
+  final double unitsPerMid;
+
+  /// Optional bulk/outer pack unit (e.g. "carton", "bag", "box").
   final String packUnit;
 
-  /// Number of base units in 1 pack (e.g. 24 means 1 carton = 24 pcs).
+  /// Total base units in 1 outer pack (e.g. 40 means 1 carton = 40 pcs;
+  /// when midUnit is "packet" with 10 pcs, that means 4 packets per carton).
   final double unitsPerPack;
 
   final double lowStockThreshold;
@@ -94,13 +115,33 @@ class StoreMaterial {
   final String notes;
   final DateTime createdAt;
 
-  bool get hasPackUnit => packUnit.trim().isNotEmpty && unitsPerPack > 1;
+  bool get hasPackUnit =>
+      packUnit.trim().isNotEmpty &&
+      packUnit.trim().toLowerCase() != unit.trim().toLowerCase() &&
+      unitsPerPack > 1;
+
+  bool get hasMidUnit =>
+      midUnit.trim().isNotEmpty &&
+      midUnit.trim().toLowerCase() != unit.trim().toLowerCase() &&
+      midUnit.trim().toLowerCase() != packUnit.trim().toLowerCase() &&
+      unitsPerMid > 1 &&
+      (!hasPackUnit || unitsPerPack > unitsPerMid);
+
+  bool get hasMultiUnit => hasPackUnit || hasMidUnit;
   bool get hasVariants => variants.isNotEmpty;
+
+  /// Number of middle units inside 1 outer pack (e.g. 4 packets per carton).
+  double get midsPerPack =>
+      hasPackUnit && hasMidUnit ? unitsPerPack / unitsPerMid : 0;
 
   /// Total quantity in base units (sums variants when present).
   double get effectiveQty => hasVariants
       ? variants.fold<double>(0, (sum, v) => sum + v.currentQty)
       : currentQty;
+
+  int get inStockVariantCount => variants.where((v) => v.isInStock).length;
+  int get lowVariantCount => variants.where((v) => v.isLowStock).length;
+  int get finishedVariantCount => variants.where((v) => v.isFinished).length;
 
   bool get isFinished => hasVariants
       ? variants.every((v) => v.isFinished)
@@ -111,6 +152,80 @@ class StoreMaterial {
       : (!isFinished && currentQty <= lowStockThreshold);
 
   bool get isInStock => !isFinished && !isLowStock;
+
+  /// Strictly unique units configured for this material, largest → smallest.
+  List<StoreUnitOption> get availableUnits {
+    final list = <StoreUnitOption>[];
+    final seen = <String>{};
+    final baseClean = unit.trim().isEmpty ? 'pcs' : unit.trim();
+
+    if (hasPackUnit) {
+      final packClean = packUnit.trim();
+      seen.add(packClean.toLowerCase());
+      final detail = hasMidUnit
+          ? '$packClean (= ${formatQty(midsPerPack)} ${midUnit.trim()} = ${formatQty(unitsPerPack)} $baseClean)'
+          : '$packClean (= ${formatQty(unitsPerPack)} $baseClean)';
+      list.add(StoreUnitOption(
+        unit: packClean,
+        factor: unitsPerPack,
+        label: detail,
+      ));
+    }
+
+    if (hasMidUnit) {
+      final midClean = midUnit.trim();
+      if (seen.add(midClean.toLowerCase())) {
+        list.add(StoreUnitOption(
+          unit: midClean,
+          factor: unitsPerMid,
+          label: '$midClean (= ${formatQty(unitsPerMid)} $baseClean)',
+        ));
+      }
+    }
+
+    if (seen.add(baseClean.toLowerCase())) {
+      list.add(StoreUnitOption(
+        unit: baseClean,
+        factor: 1.0,
+        label: baseClean,
+      ));
+    }
+    return list;
+  }
+
+  double factorForUnit(String? chosenUnit) {
+    if (chosenUnit == null || chosenUnit.trim().isEmpty) return 1.0;
+    final norm = chosenUnit.trim().toLowerCase();
+    for (final opt in availableUnits) {
+      if (opt.unit.toLowerCase() == norm) return opt.factor;
+    }
+    return 1.0;
+  }
+
+  String resolveUnitName(String? chosenUnit) {
+    if (chosenUnit == null || chosenUnit.trim().isEmpty) {
+      return unit.trim().isEmpty ? 'pcs' : unit.trim();
+    }
+    final norm = chosenUnit.trim().toLowerCase();
+    for (final opt in availableUnits) {
+      if (opt.unit.toLowerCase() == norm) return opt.unit;
+    }
+    return unit.trim().isEmpty ? 'pcs' : unit.trim();
+  }
+
+  String get conversionFormula {
+    final baseClean = unit.trim().isEmpty ? 'pcs' : unit.trim();
+    if (hasPackUnit && hasMidUnit) {
+      return '1 ${packUnit.trim()} = ${formatQty(midsPerPack)} ${midUnit.trim()} = ${formatQty(unitsPerPack)} $baseClean';
+    }
+    if (hasPackUnit) {
+      return '1 ${packUnit.trim()} = ${formatQty(unitsPerPack)} $baseClean';
+    }
+    if (hasMidUnit) {
+      return '1 ${midUnit.trim()} = ${formatQty(unitsPerMid)} $baseClean';
+    }
+    return baseClean;
+  }
 
   StoreVariant? variantById(String? variantId) {
     if (variantId == null || variantId.isEmpty) return null;
@@ -127,33 +242,98 @@ class StoreMaterial {
     return currentQty;
   }
 
-  /// Formats a base-unit quantity nicely, breaking into `packUnit + baseUnit`
-  /// when a pack conversion is configured (e.g. `1 carton + 4 pcs`).
+  /// Formats a base-unit quantity cleanly across 1, 2, or 3 tiers
+  /// (e.g. `5 bag`, `1 carton + 4 pcs`, or `1 carton + 2 packet + 3 pcs`).
   String formatStock(double baseQty) {
-    if (!hasPackUnit) {
-      return '${formatQty(baseQty)} $unit';
+    final baseClean = unit.trim().isEmpty ? 'pcs' : unit.trim();
+    if (!hasMultiUnit) {
+      return '${formatQty(baseQty)} $baseClean';
     }
     final isNeg = baseQty < -0.001;
-    final absQty = baseQty.abs();
-    final packs = (absQty + 0.0001) ~/ unitsPerPack;
-    final rem = absQty - (packs * unitsPerPack);
+    var rem = baseQty.abs();
+    final parts = <String>[];
+
+    if (hasPackUnit) {
+      final packs = (rem + 0.0001) ~/ unitsPerPack;
+      if (packs > 0) {
+        parts.add('$packs ${packUnit.trim()}');
+        rem -= packs * unitsPerPack;
+      }
+    }
+
+    if (hasMidUnit) {
+      final mids = (rem + 0.0001) ~/ unitsPerMid;
+      if (mids > 0) {
+        parts.add('$mids ${midUnit.trim()}');
+        rem -= mids * unitsPerMid;
+      }
+    }
+
+    if (rem.abs() >= 0.001 || parts.isEmpty) {
+      final cleaned = rem.abs() < 0.001 ? 0.0 : rem;
+      parts.add('${formatQty(cleaned)} $baseClean');
+    }
+
     final sign = isNeg ? '−' : '';
-    if (packs <= 0) {
-      return '$sign${formatQty(absQty)} $unit';
-    }
-    if (rem.abs() < 0.001) {
-      return '$sign$packs $packUnit';
-    }
-    return '$sign$packs $packUnit + ${formatQty(rem)} $unit';
+    return '$sign${parts.join(' + ')}';
   }
 
-  String toBaseUnitsLabel(double baseQty) =>
-      hasPackUnit ? '${formatStock(baseQty)} (${formatQty(baseQty)} $unit)' : '${formatQty(baseQty)} $unit';
+  /// Clear secondary conversion equation requested by user:
+  /// e.g. `5 bag = 500 pcs`, `2 carton = 8 packet = 80 pcs`, or `= 28 pcs`.
+  String formatConversionLine(double baseQty) {
+    if (!hasMultiUnit) return '';
+    final baseClean = unit.trim().isEmpty ? 'pcs' : unit.trim();
+    final absQty = baseQty.abs();
+
+    if (hasPackUnit && hasMidUnit) {
+      if (absQty >= unitsPerPack - 0.001 &&
+          (absQty % unitsPerPack).abs() < 0.001) {
+        final packs = (absQty + 0.0001) ~/ unitsPerPack;
+        final totalMids = packs * midsPerPack;
+        return '$packs ${packUnit.trim()} = ${formatQty(totalMids)} ${midUnit.trim()} = ${formatQty(absQty)} $baseClean';
+      }
+      if (absQty >= unitsPerMid - 0.001) {
+        return '= ${formatQty(absQty)} $baseClean';
+      }
+      return conversionFormula;
+    }
+
+    if (hasPackUnit) {
+      if (absQty >= unitsPerPack - 0.001 &&
+          (absQty % unitsPerPack).abs() < 0.001) {
+        final packs = (absQty + 0.0001) ~/ unitsPerPack;
+        return '$packs ${packUnit.trim()} = ${formatQty(absQty)} $baseClean';
+      }
+      if (absQty >= unitsPerPack - 0.001) {
+        return '= ${formatQty(absQty)} $baseClean';
+      }
+      return conversionFormula;
+    }
+
+    if (hasMidUnit) {
+      if (absQty >= unitsPerMid - 0.001 &&
+          (absQty % unitsPerMid).abs() < 0.001) {
+        final mids = (absQty + 0.0001) ~/ unitsPerMid;
+        return '$mids ${midUnit.trim()} = ${formatQty(absQty)} $baseClean';
+      }
+      if (absQty >= unitsPerMid - 0.001) {
+        return '= ${formatQty(absQty)} $baseClean';
+      }
+      return conversionFormula;
+    }
+    return '';
+  }
+
+  String toBaseUnitsLabel(double baseQty) => hasMultiUnit
+      ? '${formatStock(baseQty)} (${formatQty(baseQty)} $unit)'
+      : '${formatQty(baseQty)} $unit';
 
   StoreMaterial copyWith({
     String? name,
     String? category,
     String? unit,
+    String? midUnit,
+    double? unitsPerMid,
     String? packUnit,
     double? unitsPerPack,
     double? lowStockThreshold,
@@ -166,6 +346,8 @@ class StoreMaterial {
       name: name ?? this.name,
       category: category ?? this.category,
       unit: unit ?? this.unit,
+      midUnit: midUnit ?? this.midUnit,
+      unitsPerMid: unitsPerMid ?? this.unitsPerMid,
       packUnit: packUnit ?? this.packUnit,
       unitsPerPack: unitsPerPack ?? this.unitsPerPack,
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
@@ -181,6 +363,8 @@ class StoreMaterial {
         'name': name,
         'category': category,
         'unit': unit,
+        'midUnit': midUnit,
+        'unitsPerMid': unitsPerMid,
         'packUnit': packUnit,
         'unitsPerPack': unitsPerPack,
         'lowStockThreshold': lowStockThreshold,
@@ -195,6 +379,8 @@ class StoreMaterial {
         name: json['name'] as String? ?? '',
         category: json['category'] as String? ?? '',
         unit: json['unit'] as String? ?? 'pcs',
+        midUnit: json['midUnit'] as String? ?? '',
+        unitsPerMid: (json['unitsPerMid'] as num?)?.toDouble() ?? 1,
         packUnit: json['packUnit'] as String? ?? '',
         unitsPerPack: (json['unitsPerPack'] as num?)?.toDouble() ?? 1,
         lowStockThreshold:
@@ -230,7 +416,7 @@ class StoreVoucherItem {
   /// Base unit of the material.
   final String unit;
 
-  /// Actual unit the user chose on the voucher (e.g. "carton" or "pcs").
+  /// Actual unit the user chose on the voucher (e.g. "carton", "packet", or "pcs").
   final String enteredUnit;
   final double enteredQty;
 
@@ -242,12 +428,12 @@ class StoreVoucherItem {
   String get displayName =>
       variantLabel.isNotEmpty ? '$materialName ($variantLabel)' : materialName;
 
-  /// Shows e.g. `+1 carton (+24 pcs)` or `−5 pcs`.
+  /// Shows e.g. `+1 carton (+40 pcs)`, `−2 packet (−20 pcs)`, or `−5 pcs`.
   String formatMovementQty() {
     final sign = qtyDelta >= 0 ? '+' : '−';
     final baseText = '$sign${formatQty(qtyDelta.abs())} $unit';
     if (enteredUnit.isNotEmpty &&
-        enteredUnit != unit &&
+        enteredUnit.toLowerCase() != unit.toLowerCase() &&
         enteredQty.abs() > 0.001) {
       return '$sign${formatQty(enteredQty.abs())} $enteredUnit ($baseText)';
     }

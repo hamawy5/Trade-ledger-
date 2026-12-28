@@ -147,6 +147,8 @@ class SupabaseService {
           name: m['name'] as String? ?? '',
           category: m['category'] as String? ?? '',
           unit: m['unit'] as String? ?? 'pcs',
+          midUnit: m['mid_unit'] as String? ?? '',
+          unitsPerMid: (m['units_per_mid'] as num?)?.toDouble() ?? 1,
           packUnit: m['pack_unit'] as String? ?? '',
           unitsPerPack: (m['units_per_pack'] as num?)?.toDouble() ?? 1,
           lowStockThreshold:
@@ -587,31 +589,52 @@ class SupabaseService {
     String businessId,
     StoreMaterial m,
   ) async {
-    final row = await client
-        .from('store_materials')
-        .insert({
-          'business_id': businessId,
-          'name': m.name,
-          'category': m.category,
-          'unit': m.unit,
-          'pack_unit': m.packUnit,
-          'units_per_pack': m.unitsPerPack,
-          'low_stock_threshold': m.lowStockThreshold,
-          'current_qty': m.effectiveQty,
-          'variants': m.variants.map((v) => v.toJson()).toList(),
-          'notes': m.notes,
-          'created_by': currentUser?.id,
-        })
-        .select('id')
-        .single();
-    return row['id'] as String;
-  }
-
-  static Future<void> updateStoreMaterial(StoreMaterial m) async {
-    await client.from('store_materials').update({
+    final payload = <String, dynamic>{
+      'business_id': businessId,
       'name': m.name,
       'category': m.category,
       'unit': m.unit,
+      'mid_unit': m.midUnit,
+      'units_per_mid': m.unitsPerMid,
+      'pack_unit': m.packUnit,
+      'units_per_pack': m.unitsPerPack,
+      'low_stock_threshold': m.lowStockThreshold,
+      'current_qty': m.effectiveQty,
+      'variants': m.variants.map((v) => v.toJson()).toList(),
+      'notes': m.notes,
+      'created_by': currentUser?.id,
+    };
+    try {
+      final row = await client
+          .from('store_materials')
+          .insert(payload)
+          .select('id')
+          .single();
+      return row['id'] as String;
+    } on PostgrestException catch (e) {
+      if (!e.message.contains('mid_unit') &&
+          !e.message.contains('units_per_mid')) {
+        rethrow;
+      }
+      payload
+        ..remove('mid_unit')
+        ..remove('units_per_mid');
+      final row = await client
+          .from('store_materials')
+          .insert(payload)
+          .select('id')
+          .single();
+      return row['id'] as String;
+    }
+  }
+
+  static Future<void> updateStoreMaterial(StoreMaterial m) async {
+    final payload = <String, dynamic>{
+      'name': m.name,
+      'category': m.category,
+      'unit': m.unit,
+      'mid_unit': m.midUnit,
+      'units_per_mid': m.unitsPerMid,
       'pack_unit': m.packUnit,
       'units_per_pack': m.unitsPerPack,
       'low_stock_threshold': m.lowStockThreshold,
@@ -619,7 +642,19 @@ class SupabaseService {
       'variants': m.variants.map((v) => v.toJson()).toList(),
       'notes': m.notes,
       'updated_at': DateTime.now().toIso8601String(),
-    }).eq('id', m.id);
+    };
+    try {
+      await client.from('store_materials').update(payload).eq('id', m.id);
+    } on PostgrestException catch (e) {
+      if (!e.message.contains('mid_unit') &&
+          !e.message.contains('units_per_mid')) {
+        rethrow;
+      }
+      payload
+        ..remove('mid_unit')
+        ..remove('units_per_mid');
+      await client.from('store_materials').update(payload).eq('id', m.id);
+    }
   }
 
   static Future<void> deleteStoreMaterial(String id) async {

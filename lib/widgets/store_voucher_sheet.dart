@@ -95,7 +95,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
         ? null
         : (_type == StoreMovementType.stockIn && mat.hasPackUnit
             ? mat.packUnit
-            : mat.unit);
+            : mat.availableUnits.last.unit);
     final defaultVarId = mat != null && mat.hasVariants
         ? (variantId != null && mat.variantById(variantId) != null
             ? variantId
@@ -119,12 +119,21 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
   }
 
   void _switchType(StoreMovementType next) {
-    final s = context.read<LedgerController>().strings;
+    final controller = context.read<LedgerController>();
+    final s = controller.strings;
     setState(() {
       _type = next;
       if (!_partyTouched) {
         _partyCtrl.text =
             next == StoreMovementType.stockOut ? s.storeDefaultToShop : '';
+      }
+      // Smart default unit on direction switch: outer pack for IN, smallest for OUT
+      for (final line in _lines) {
+        final mat = controller.materialById(line.materialId);
+        if (mat == null) continue;
+        line.selectedUnit = next == StoreMovementType.stockIn && mat.hasPackUnit
+            ? mat.packUnit
+            : mat.unit;
       }
     });
   }
@@ -428,14 +437,11 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
             ...List.generate(_lines.length, (i) {
               final line = _lines[i];
               final mat = controller.materialById(line.materialId);
-              final activeUnit = (line.selectedUnit != null &&
-                      line.selectedUnit!.isNotEmpty)
-                  ? line.selectedUnit!
-                  : (mat?.unit ?? '');
-              final usingPack = mat != null &&
-                  mat.hasPackUnit &&
-                  activeUnit.toLowerCase() == mat.packUnit.toLowerCase();
-              final factor = usingPack ? mat.unitsPerPack : 1.0;
+              final unitOptions = mat?.availableUnits ?? const <StoreUnitOption>[];
+              final resolvedUnit = mat != null
+                  ? mat.resolveUnitName(line.selectedUnit)
+                  : '';
+              final factor = mat?.factorForUnit(resolvedUnit) ?? 1.0;
 
               final rawQty = double.tryParse(
                     line.qtyCtrl.text.replaceAll(',', '').trim(),
@@ -456,11 +462,11 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                   afterQty < -0.001;
 
               return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: StoreColors.canvas,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(
                     color: overStock
                         ? StoreColors.terracotta.withAlpha(140)
@@ -470,6 +476,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Material picker (no misleading combined sum on multi-variant items!)
                     Row(
                       children: [
                         Expanded(
@@ -483,9 +490,13 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                             decoration: InputDecoration(
                               labelText: s.storeSelectMaterial,
                               isDense: true,
+                              prefixIcon: const Icon(
+                                Icons.inventory_2_outlined,
+                                size: 18,
+                              ),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
-                                vertical: 10,
+                                vertical: 12,
                               ),
                             ),
                             items: materials
@@ -493,9 +504,14 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                                   (m) => DropdownMenuItem<String?>(
                                     value: m.id,
                                     child: Text(
-                                      '${m.name} (${m.formatStock(m.effectiveQty)})',
+                                      m.hasVariants
+                                          ? '${m.name} · ${s.storeVariantCount(m.variants.length)}'
+                                          : '${m.name} (${m.formatStock(m.effectiveQty)})',
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13),
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                                 )
@@ -534,105 +550,83 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                         ],
                       ],
                     ),
-                    // Variant / Size selector chips (when material has variants)
+                    // Polished Variant / Size Dropdown Selector
                     if (mat != null && mat.hasVariants) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        s.storeSelectVariant,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: StoreColors.inkMuted,
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String?>(
+                        initialValue: mat.variants.any(
+                          (v) => v.id == line.variantId,
+                        )
+                            ? line.variantId
+                            : mat.variants.first.id,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: s.storeSelectVariant,
+                          isDense: true,
+                          prefixIcon: const Icon(
+                            Icons.style_outlined,
+                            size: 18,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: mat.variants.map((v) {
-                          final selected = line.variantId == v.id;
-                          return ChoiceChip(
-                            label: Text(
-                              '${v.label} (${formatQty(v.currentQty)})',
-                            ),
-                            selected: selected,
-                            onSelected: (_) =>
-                                setState(() => line.variantId = v.id),
-                            selectedColor: StoreColors.tealSoft,
-                            showCheckmark: false,
-                            visualDensity: VisualDensity.compact,
-                            labelStyle: TextStyle(
-                              fontSize: 12,
-                              fontWeight:
-                                  selected ? FontWeight.w700 : FontWeight.w500,
-                              color: selected
-                                  ? StoreColors.teal
-                                  : StoreColors.inkSecondary,
-                            ),
-                            side: BorderSide(
-                              color: selected
-                                  ? StoreColors.teal
-                                  : StoreColors.border,
+                        items: mat.variants.map((v) {
+                          final dotColor = v.isFinished
+                              ? StoreColors.terracotta
+                              : v.isLowStock
+                                  ? StoreColors.ochre
+                                  : StoreColors.teal;
+                          return DropdownMenuItem<String?>(
+                            value: v.id,
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: dotColor,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    v.label,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: StoreColors.ink,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  mat.formatStock(v.currentQty),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: dotColor,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           );
                         }).toList(),
+                        onChanged: (v) => setState(() => line.variantId = v),
                       ),
                     ],
-                    // Unit toggle chips (when material has Pack/Box conversion)
-                    if (mat != null && mat.hasPackUnit) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${s.storeUnitLabel}:',
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: StoreColors.inkMuted,
-                            ),
-                          ),
-                          ...[mat.packUnit, mat.unit].map((u) {
-                            final selected =
-                                activeUnit.toLowerCase() == u.toLowerCase();
-                            return ChoiceChip(
-                              label: Text(
-                                u == mat.packUnit
-                                    ? '$u (×${formatQty(mat.unitsPerPack)})'
-                                    : u,
-                              ),
-                              selected: selected,
-                              onSelected: (_) =>
-                                  setState(() => line.selectedUnit = u),
-                              selectedColor: StoreColors.ochreSoft,
-                              showCheckmark: false,
-                              visualDensity: VisualDensity.compact,
-                              labelStyle: TextStyle(
-                                fontSize: 12,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? StoreColors.ochre
-                                    : StoreColors.inkSecondary,
-                              ),
-                              side: BorderSide(
-                                color: selected
-                                    ? StoreColors.ochre
-                                    : StoreColors.border,
-                              ),
-                            );
-                          }),
-                        ],
-                      ),
-                    ],
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
+                    // Qty + Expandable Unit Dropdown (strictly only this material's configured units!)
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(
-                          width: 132,
+                        Expanded(
+                          flex: 2,
                           child: TextField(
                             controller: line.qtyCtrl,
                             onChanged: (_) => setState(() {}),
@@ -641,40 +635,108 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                               signed: _type == StoreMovementType.adjustment,
                             ),
                             style: const TextStyle(
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                               fontSize: 15,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
                             decoration: InputDecoration(
                               labelText: s.storeQtyLabel,
-                              suffixText: activeUnit,
+                              suffixText:
+                                  unitOptions.length <= 1 ? resolvedUnit : null,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
-                                vertical: 10,
+                                vertical: 12,
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        if (mat != null &&
-                            currentBaseQty != null &&
-                            afterQty != null)
+                        if (unitOptions.length > 1) ...[
+                          const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              '${mat.formatStock(currentBaseQty)} → '
-                              '${mat.formatStock(afterQty)}',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: overStock
-                                    ? StoreColors.terracotta
-                                    : StoreColors.teal,
+                            flex: 3,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: resolvedUnit,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: s.storeUnitLabel,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 12,
+                                ),
                               ),
+                              items: unitOptions
+                                  .map(
+                                    (opt) => DropdownMenuItem<String>(
+                                      value: opt.unit,
+                                      child: Text(
+                                        opt.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) =>
+                                  setState(() => line.selectedUnit = val),
                             ),
                           ),
+                        ],
                       ],
                     ),
+                    // Live Remaining Stock Preview Banner
+                    if (mat != null &&
+                        currentBaseQty != null &&
+                        afterQty != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: overStock
+                              ? StoreColors.terracottaSoft
+                              : StoreColors.tealSoft.withAlpha(180),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              overStock
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.arrow_forward_rounded,
+                              size: 15,
+                              color: overStock
+                                  ? StoreColors.terracotta
+                                  : StoreColors.teal,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${mat.formatStock(currentBaseQty)}  →  ${mat.formatStock(afterQty)}'
+                                '${mat.hasMultiUnit && rawQty.abs() > 0.001 ? "  (= ${formatQty(afterQty)} ${mat.unit})" : ""}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: overStock
+                                      ? StoreColors.terracotta
+                                      : StoreColors.tealDark,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               );

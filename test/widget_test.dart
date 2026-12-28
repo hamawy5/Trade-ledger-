@@ -546,5 +546,101 @@ void main() {
       await controller.deleteStoreVoucher(outRes.voucher!.id);
       expect(controller.materialById(leadRoll.id)!.variantById('v150')!.currentQty, 10);
     });
+
+    test(
+        '3-tier unit conversion (1 carton = 4 packet = 40 pcs), duplicate guard, and variant status counts',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      final screws = await controller.addStoreMaterial(
+        name: 'Self-Tapping Screws',
+        category: 'Hardware',
+        unit: 'pcs',
+        midUnit: 'packet',
+        unitsPerMid: 10,
+        packUnit: 'carton',
+        unitsPerPack: 40,
+        openingQty: 0,
+        lowStockThreshold: 20,
+      );
+
+      expect(screws.availableUnits.length, 3);
+      expect(screws.conversionFormula, '1 carton = 4 packet = 40 pcs');
+      expect(screws.formatConversionLine(200), '5 carton = 20 packet = 200 pcs');
+
+      // Enter 2 carton (= 80 pcs)
+      await controller.createStoreVoucher(
+        type: StoreMovementType.stockIn,
+        lines: [
+          (materialId: screws.id, variantId: null, qty: 2, unit: 'carton'),
+        ],
+      );
+      expect(controller.materialById(screws.id)!.currentQty, 80);
+
+      // Exit 1 packet (= 10 pcs) -> 70 pcs left
+      final pktOut = await controller.createStoreVoucher(
+        type: StoreMovementType.stockOut,
+        lines: [
+          (materialId: screws.id, variantId: null, qty: 1, unit: 'packet'),
+        ],
+      );
+      expect(pktOut.error, isNull);
+      expect(controller.materialById(screws.id)!.currentQty, 70);
+      expect(
+        pktOut.voucher!.items.first.formatMovementQty(),
+        '−1 packet (−10 pcs)',
+      );
+
+      // Exit 3 pcs -> 67 pcs left (1 carton + 2 packet + 7 pcs)
+      await controller.createStoreVoucher(
+        type: StoreMovementType.stockOut,
+        lines: [
+          (materialId: screws.id, variantId: null, qty: 3, unit: 'pcs'),
+        ],
+      );
+      expect(
+        controller.materialById(screws.id)!.formatStock(67),
+        '1 carton + 2 packet + 7 pcs',
+      );
+
+      // 2-tier formatting: 5 bag = 500 pcs
+      final bagItem = await controller.addStoreMaterial(
+        name: 'IC 1998',
+        unit: 'pcs',
+        packUnit: 'bag',
+        unitsPerPack: 100,
+        openingQty: 500,
+      );
+      expect(bagItem.formatConversionLine(500), '5 bag = 500 pcs');
+
+      // Guard against accidental packUnit == unit (never duplicate options!)
+      final badLegacy = StoreMaterial(
+        id: 'legacy_1',
+        name: 'Legacy Carton',
+        unit: 'carton',
+        packUnit: 'carton',
+        unitsPerPack: 500,
+        currentQty: 8,
+        createdAt: DateTime(2026),
+      );
+      expect(badLegacy.hasPackUnit, isFalse);
+      expect(badLegacy.availableUnits.length, 1);
+
+      // Per-variant counts accuracy
+      final backlight = StoreMaterial(
+        id: 'bl_1',
+        name: 'LG Back Light',
+        unit: 'pcs',
+        variants: const [
+          StoreVariant(id: 'v1', label: '10 light', currentQty: 6, lowStockThreshold: 3),
+          StoreVariant(id: 'v2', label: '8 light', currentQty: 2, lowStockThreshold: 3),
+        ],
+        createdAt: DateTime(2026),
+      );
+      expect(backlight.inStockVariantCount, 1);
+      expect(backlight.lowVariantCount, 1);
+      expect(backlight.finishedVariantCount, 0);
+    });
   });
 }
