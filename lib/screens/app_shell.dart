@@ -11,7 +11,12 @@ import 'contacts_screen.dart';
 import 'home_screen.dart';
 import 'ledger_screen.dart';
 import 'settings_screen.dart';
+import 'store_shell.dart';
 
+/// Dual-environment root shell:
+/// • Page 0: TradeLedger (Navy & Cool Slate — Finance & 3-Party Debt)
+/// • Page 1: StoreHouse (Deep Forest Teal & Warm Stone — Pure Store Management)
+/// Users glide smoothly sideways via swipe OR the top switch pill.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -20,8 +25,23 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  final PageController _pageCtrl = PageController();
   int _selectedIndex = 0;
   int _ledgerTab = 0;
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  void _slideToPage(int page) {
+    _pageCtrl.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   void _openLedgerTab(int tabIndex) {
     setState(() {
@@ -117,7 +137,8 @@ class _AppShellState extends State<AppShell> {
               icon: Icons.person_add_alt_1_rounded,
               color: AppColors.inkSecondary,
               title: s.addContact,
-              subtitle: '${s.roleLabel(ContactRole.customer)} / ${s.roleLabel(ContactRole.importer)}',
+              subtitle:
+                  '${s.roleLabel(ContactRole.customer)} / ${s.roleLabel(ContactRole.importer)}',
               onTap: () {
                 Navigator.of(ctx).pop();
                 showAddContactSheet(context);
@@ -136,17 +157,20 @@ class _AppShellState extends State<AppShell> {
     final pendingCount = controller.pendingPassThroughs.length +
         controller.disputedPassThroughs.length;
 
-    final pages = [
-      HomeScreen(onNavigateLedger: _openLedgerTab),
+    final ledgerPages = [
+      HomeScreen(
+        onNavigateLedger: _openLedgerTab,
+        onOpenStore: () => _slideToPage(1),
+      ),
       LedgerScreen(initialTab: _ledgerTab),
       const ContactsScreen(),
       const SettingsScreen(),
     ];
 
-    return Scaffold(
+    final ledgerScaffold = Scaffold(
       body: IndexedStack(
         index: _selectedIndex,
-        children: pages,
+        children: ledgerPages,
       ),
       floatingActionButton: FloatingActionButton(
         onPressed: _showQuickEntrySheet,
@@ -195,6 +219,15 @@ class _AppShellState extends State<AppShell> {
         ),
       ),
     );
+
+    return PageView(
+      controller: _pageCtrl,
+      physics: const ClampingScrollPhysics(),
+      children: [
+        ledgerScaffold,
+        StoreShell(onSwitchToLedger: () => _slideToPage(0)),
+      ],
+    );
   }
 }
 
@@ -239,10 +272,17 @@ class _QuickMenuTile extends StatelessWidget {
         subtitle,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 11.5, color: AppColors.inkMuted, height: 1.25),
+        style: const TextStyle(
+          fontSize: 11.5,
+          color: AppColors.inkMuted,
+          height: 1.25,
+        ),
       ),
-      trailing: const Icon(Icons.chevron_right_rounded,
-          color: AppColors.inkMuted, size: 20),
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: AppColors.inkMuted,
+        size: 20,
+      ),
       onTap: onTap,
     );
   }

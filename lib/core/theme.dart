@@ -217,3 +217,211 @@ class AppTextStyles {
     letterSpacing: -0.3,
   );
 }
+
+/// Distinct warm warehouse palette for StoreHouse (side-swipe second environment).
+/// Deep Forest Teal + Warm Stone/Sand + Ochre/Amber.
+class StoreColors {
+  StoreColors._();
+
+  static const Color teal = Color(0xFF0F4C45);
+  static const Color tealDark = Color(0xFF09332E);
+  static const Color tealSoft = Color(0xFFE5F1EF);
+
+  static const Color canvas = Color(0xFFF7F5F0);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceMuted = Color(0xFFEEEBE3);
+  static const Color border = Color(0xFFE4DFD3);
+  static const Color borderStrong = Color(0xFFCFC7B6);
+
+  static const Color ink = Color(0xFF1C2421);
+  static const Color inkSecondary = Color(0xFF49544F);
+  static const Color inkMuted = Color(0xFF6B7570);
+
+  static const Color ochre = Color(0xFFC26D1F);
+  static const Color ochreSoft = Color(0xFFFDF3E7);
+  static const Color leaf = Color(0xFF15803D);
+  static const Color leafSoft = Color(0xFFECFDF3);
+  static const Color terracotta = Color(0xFFB91C1C);
+  static const Color terracottaSoft = Color(0xFFFEF2F2);
+}
+
+class StoreTheme {
+  StoreTheme._();
+
+  static ThemeData light() {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: StoreColors.teal,
+      brightness: Brightness.light,
+      primary: StoreColors.teal,
+      onPrimary: Colors.white,
+      secondary: StoreColors.ochre,
+      surface: StoreColors.surface,
+      error: StoreColors.terracotta,
+    );
+
+    const tabular = [FontFeature.tabularFigures()];
+
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: StoreColors.canvas,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: StoreColors.canvas,
+        foregroundColor: StoreColors.ink,
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          color: StoreColors.ink,
+          fontSize: 20,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: StoreColors.surface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: StoreColors.border),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: StoreColors.border,
+        thickness: 1,
+        space: 1,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: StoreColors.surface,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: StoreColors.borderStrong),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: StoreColors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: StoreColors.teal, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: StoreColors.terracotta),
+        ),
+        labelStyle: const TextStyle(
+          color: StoreColors.inkSecondary,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
+        hintStyle: const TextStyle(
+          color: StoreColors.inkMuted,
+          fontSize: 14,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: StoreColors.teal,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: StoreColors.teal,
+          minimumSize: const Size(0, 44),
+          side: const BorderSide(color: StoreColors.borderStrong),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: StoreColors.surface,
+        elevation: 0,
+        indicatorColor: StoreColors.tealSoft,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? StoreColors.teal : StoreColors.inkMuted,
+          );
+        }),
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            color: selected ? StoreColors.teal : StoreColors.inkMuted,
+            size: 22,
+          );
+        }),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: StoreColors.ochre,
+        foregroundColor: Colors.white,
+        elevation: 3,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: StoreColors.surface,
+        showDragHandle: true,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      textTheme: const TextTheme(
+        headlineMedium: TextStyle(
+          fontSize: 26,
+          fontWeight: FontWeight.w700,
+          color: StoreColors.ink,
+          letterSpacing: -0.6,
+          fontFeatures: tabular,
+        ),
+        titleLarge: TextStyle(
+          fontSize: 19,
+          fontWeight: FontWeight.w700,
+          color: StoreColors.ink,
+          letterSpacing: -0.3,
+        ),
+        titleMedium: TextStyle(
+          fontSize: 15.5,
+          fontWeight: FontWeight.w600,
+          color: StoreColors.ink,
+        ),
+        bodyMedium: TextStyle(
+          fontSize: 14,
+          color: StoreColors.inkSecondary,
+          height: 1.4,
+        ),
+        bodySmall: TextStyle(
+          fontSize: 12.5,
+          color: StoreColors.inkMuted,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: StoreColors.tealDark,
+        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 13.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+}

@@ -9,6 +9,7 @@ import '../data/ledger_repository.dart';
 import '../data/supabase_service.dart';
 import '../models/approval_models.dart';
 import '../models/ledger_models.dart';
+import '../models/store_models.dart';
 
 class LedgerController extends ChangeNotifier {
   LedgerController(this._repository);
@@ -40,6 +41,8 @@ class LedgerController extends ChangeNotifier {
   List<TeamMember> _teamMembers = [];
   String? _activeMemberId;
   List<ReceiptSubmission> _receiptSubmissions = [];
+  List<StoreMaterial> _storeMaterials = [];
+  List<StoreVoucher> _storeVouchers = [];
   BusinessSettings _settings = const BusinessSettings();
   bool _isDemoData = false;
 
@@ -49,6 +52,13 @@ class LedgerController extends ChangeNotifier {
   List<TeamMember> get teamMembers => List.unmodifiable(_teamMembers);
   List<ReceiptSubmission> get receiptSubmissions =>
       List.unmodifiable(_receiptSubmissions);
+  List<StoreMaterial> get storeMaterials => List.unmodifiable(
+        [..._storeMaterials]
+          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+      );
+  List<StoreVoucher> get storeVouchers => List.unmodifiable(
+        [..._storeVouchers]..sort((a, b) => b.date.compareTo(a.date)),
+      );
   List<ReceiptSubmission> get pendingReceipts => _receiptSubmissions
       .where((r) => r.status == ReceiptStatus.pendingReview)
       .toList()
@@ -271,6 +281,8 @@ class LedgerController extends ChangeNotifier {
     _activeMemberId = snapshot.activeMemberId ?? _teamMembers.first.id;
     _receiptSubmissions =
         List<ReceiptSubmission>.from(snapshot.receiptSubmissions);
+    _storeMaterials = List<StoreMaterial>.from(snapshot.storeMaterials);
+    _storeVouchers = List<StoreVoucher>.from(snapshot.storeVouchers);
     _settings = snapshot.settings;
     _isDemoData = !isCloudSignedIn &&
         snapshot.settings.businessName == 'TradeLedger Demo';
@@ -284,6 +296,8 @@ class LedgerController extends ChangeNotifier {
       teamMembers: _teamMembers,
       activeMemberId: _activeMemberId,
       receiptSubmissions: _receiptSubmissions,
+      storeMaterials: _storeMaterials,
+      storeVouchers: _storeVouchers,
       settings: _settings,
     ));
   }
@@ -861,6 +875,8 @@ class LedgerController extends ChangeNotifier {
       teamMembers: _teamMembers,
       activeMemberId: _activeMemberId,
       receiptSubmissions: _receiptSubmissions,
+      storeMaterials: _storeMaterials,
+      storeVouchers: _storeVouchers,
       settings: _settings,
     ).toJsonString();
   }
@@ -875,6 +891,8 @@ class LedgerController extends ChangeNotifier {
       teamMembers: demo.teamMembers,
       activeMemberId: demo.activeMemberId,
       receiptSubmissions: demo.receiptSubmissions,
+      storeMaterials: demo.storeMaterials,
+      storeVouchers: demo.storeVouchers,
       settings: demo.settings.copyWith(language: currentLang),
     ));
     notifyListeners();
@@ -887,6 +905,8 @@ class LedgerController extends ChangeNotifier {
     _entries = [];
     _payments = [];
     _receiptSubmissions = [];
+    _storeMaterials = [];
+    _storeVouchers = [];
     _settings = BusinessSettings(
       businessName: 'TradeLedger',
       language: currentLang,
@@ -1299,5 +1319,269 @@ class LedgerController extends ChangeNotifier {
     if (isCloudSignedIn) {
       await SupabaseService.rejectReceiptSubmission(submissionId);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Phase 2 — StoreHouse (Pure Store Management — Zero ETB Debt Side-Effects)
+  // ---------------------------------------------------------------------------
+
+  StoreMaterial? materialById(String? id) {
+    if (id == null) return null;
+    for (final m in _storeMaterials) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  List<StoreMaterial> get lowStockMaterials =>
+      storeMaterials.where((m) => m.isLowStock).toList();
+
+  List<StoreMaterial> get finishedMaterials =>
+      storeMaterials.where((m) => m.isFinished).toList();
+
+  List<StoreMaterial> get inStockMaterials =>
+      storeMaterials.where((m) => m.isInStock).toList();
+
+  List<MaterialMovementStat> get topMovedMaterials {
+    final cutoff = DateTime.now().subtract(const Duration(days: 30));
+    final stats = <String, ({double totalIn, double totalOut, int count})>{};
+    for (final v in _storeVouchers) {
+      if (v.date.isBefore(cutoff)) continue;
+      for (final item in v.items) {
+        final prev = stats[item.materialId] ?? (totalIn: 0, totalOut: 0, count: 0);
+        stats[item.materialId] = (
+          totalIn: prev.totalIn + (item.qtyDelta > 0 ? item.qtyDelta : 0),
+          totalOut: prev.totalOut + (item.qtyDelta < 0 ? item.qtyDelta.abs() : 0),
+          count: prev.count + 1,
+        );
+      }
+    }
+    final list = <MaterialMovementStat>[];
+    for (final entry in stats.entries) {
+      final mat = materialById(entry.key);
+      if (mat == null) continue;
+      list.add(MaterialMovementStat(
+        material: mat,
+        totalIn: entry.value.totalIn,
+        totalOut: entry.value.totalOut,
+        voucherCount: entry.value.count,
+      ));
+    }
+    list.sort(
+      (a, b) => (b.totalOut + b.totalIn).compareTo(a.totalOut + a.totalIn),
+    );
+    return list.take(5).toList();
+  }
+
+  List<StoreVoucher> vouchersForMaterial(String materialId) {
+    return storeVouchers
+        .where((v) => v.items.any((i) => i.materialId == materialId))
+        .toList();
+  }
+
+  String _nextVoucherNo(StoreMovementType type) {
+    final prefix = type == StoreMovementType.stockIn
+        ? 'IN'
+        : type == StoreMovementType.stockOut
+            ? 'OUT'
+            : 'ADJ';
+    final count = _storeVouchers.where((v) => v.type == type).length + 1;
+    return '$prefix-${count.toString().padLeft(4, '0')}';
+  }
+
+  Future<StoreMaterial> addStoreMaterial({
+    required String name,
+    String category = '',
+    String unit = 'pcs',
+    double lowStockThreshold = 5,
+    double openingQty = 0,
+    String notes = '',
+  }) async {
+    final draft = StoreMaterial(
+      id: _nextId('mat'),
+      name: name.trim(),
+      category: category.trim(),
+      unit: unit.trim().isEmpty ? 'pcs' : unit.trim(),
+      lowStockThreshold: lowStockThreshold < 0 ? 0 : lowStockThreshold,
+      currentQty: openingQty < 0 ? 0 : openingQty,
+      notes: notes.trim(),
+      createdAt: DateTime.now(),
+    );
+    final material = isCloudSignedIn
+        ? StoreMaterial(
+            id: await SupabaseService.insertStoreMaterial(_businessId!, draft),
+            name: draft.name,
+            category: draft.category,
+            unit: draft.unit,
+            lowStockThreshold: draft.lowStockThreshold,
+            currentQty: draft.currentQty,
+            notes: draft.notes,
+            createdAt: draft.createdAt,
+          )
+        : draft;
+    _storeMaterials.add(material);
+    notifyListeners();
+    await _persist();
+    return material;
+  }
+
+  Future<void> updateStoreMaterial(StoreMaterial updated) async {
+    final idx = _storeMaterials.indexWhere((m) => m.id == updated.id);
+    if (idx == -1) return;
+    _storeMaterials[idx] = updated;
+    notifyListeners();
+    await _persist();
+    if (isCloudSignedIn) {
+      await SupabaseService.updateStoreMaterial(updated);
+    }
+  }
+
+  Future<String?> deleteStoreMaterial(String materialId) async {
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.deleteStoreMaterial(materialId);
+      } catch (e) {
+        return e.toString();
+      }
+    }
+    _storeMaterials.removeWhere((m) => m.id == materialId);
+    notifyListeners();
+    await _persist();
+    return null;
+  }
+
+  /// Creates a multi-item IN / OUT / Adjustment voucher and updates material
+  /// quantities atomically. Returns an error string if validation fails.
+  Future<({StoreVoucher? voucher, String? error})> createStoreVoucher({
+    required StoreMovementType type,
+    required List<({String materialId, double qty})> lines,
+    String partyLabel = '',
+    String note = '',
+    DateTime? date,
+  }) async {
+    final s = strings;
+    final cleanLines = lines.where((l) => l.qty.abs() > 0.0001).toList();
+    if (cleanLines.isEmpty) {
+      return (voucher: null, error: s.storeAddOneLineError);
+    }
+
+    // Aggregate per material to validate total OUT against available qty
+    final deltaByMaterial = <String, double>{};
+    for (final line in cleanLines) {
+      final delta = type == StoreMovementType.stockIn
+          ? line.qty.abs()
+          : type == StoreMovementType.stockOut
+              ? -line.qty.abs()
+              : line.qty; // adjustment already signed
+      deltaByMaterial[line.materialId] =
+          (deltaByMaterial[line.materialId] ?? 0) + delta;
+    }
+
+    final voucherItems = <StoreVoucherItem>[];
+    for (final entry in deltaByMaterial.entries) {
+      final mat = materialById(entry.key);
+      if (mat == null) continue;
+      final after = mat.currentQty + entry.value;
+      if (type == StoreMovementType.stockOut && after < -0.001) {
+        return (
+          voucher: null,
+          error: s.storeNotEnoughStock(
+            mat.name,
+            '${formatQty(mat.currentQty)} ${mat.unit}',
+          ),
+        );
+      }
+      voucherItems.add(StoreVoucherItem(
+        materialId: mat.id,
+        materialName: mat.name,
+        unit: mat.unit,
+        qtyDelta: entry.value,
+      ));
+    }
+
+    if (voucherItems.isEmpty) {
+      return (voucher: null, error: s.storeAddOneLineError);
+    }
+
+    final draft = StoreVoucher(
+      id: _nextId('vch'),
+      voucherNo: _nextVoucherNo(type),
+      type: type,
+      partyLabel: partyLabel.trim(),
+      note: note.trim(),
+      date: date ?? DateTime.now(),
+      items: voucherItems,
+    );
+
+    StoreVoucher saved = draft;
+    if (isCloudSignedIn) {
+      try {
+        final cloudId =
+            await SupabaseService.insertStoreVoucher(_businessId!, draft);
+        saved = StoreVoucher(
+          id: cloudId,
+          voucherNo: draft.voucherNo,
+          type: draft.type,
+          partyLabel: draft.partyLabel,
+          note: draft.note,
+          date: draft.date,
+          items: draft.items,
+        );
+      } catch (e) {
+        return (voucher: null, error: e.toString());
+      }
+    }
+
+    // Apply stock deltas to materials
+    for (final item in saved.items) {
+      final idx = _storeMaterials.indexWhere((m) => m.id == item.materialId);
+      if (idx == -1) continue;
+      final nextQty = (_storeMaterials[idx].currentQty + item.qtyDelta);
+      final updated = _storeMaterials[idx].copyWith(
+        currentQty: nextQty.abs() < 0.001 ? 0 : (nextQty < 0 ? 0 : nextQty),
+      );
+      _storeMaterials[idx] = updated;
+      if (isCloudSignedIn) {
+        await SupabaseService.updateStoreMaterial(updated);
+      }
+    }
+
+    _storeVouchers.insert(0, saved);
+    notifyListeners();
+    await _persist();
+    return (voucher: saved, error: null);
+  }
+
+  /// Reverses and deletes a store voucher, restoring every affected material's qty.
+  Future<String?> deleteStoreVoucher(String voucherId) async {
+    final idx = _storeVouchers.indexWhere((v) => v.id == voucherId);
+    if (idx == -1) return null;
+    final voucher = _storeVouchers[idx];
+
+    if (isCloudSignedIn) {
+      try {
+        await SupabaseService.deleteStoreVoucher(voucherId);
+      } catch (e) {
+        return e.toString();
+      }
+    }
+
+    for (final item in voucher.items) {
+      final mIdx = _storeMaterials.indexWhere((m) => m.id == item.materialId);
+      if (mIdx == -1) continue;
+      final restoredQty = _storeMaterials[mIdx].currentQty - item.qtyDelta;
+      final updated = _storeMaterials[mIdx].copyWith(
+        currentQty: restoredQty < 0 ? 0 : restoredQty,
+      );
+      _storeMaterials[mIdx] = updated;
+      if (isCloudSignedIn) {
+        await SupabaseService.updateStoreMaterial(updated);
+      }
+    }
+
+    _storeVouchers.removeAt(idx);
+    notifyListeners();
+    await _persist();
+    return null;
   }
 }

@@ -1,5 +1,6 @@
 import '../models/approval_models.dart';
 import '../models/ledger_models.dart';
+import '../models/store_models.dart';
 
 class DemoData {
   DemoData._();
@@ -356,6 +357,134 @@ class DemoData {
       ),
     ];
 
+    final storeMaterials = [
+      StoreMaterial(
+        id: 'mat_cement',
+        name: 'Dangote Cement',
+        category: 'Cement',
+        unit: 'bag',
+        lowStockThreshold: 25,
+        currentQty: 80,
+        notes: 'Stacked near Gate A',
+        createdAt: daysAgo(30),
+      ),
+      StoreMaterial(
+        id: 'mat_rebar12',
+        name: 'Rebar 12mm',
+        category: 'Steel',
+        unit: 'bar',
+        lowStockThreshold: 20,
+        currentQty: 14,
+        notes: 'Low — reorder soon',
+        createdAt: daysAgo(28),
+      ),
+      StoreMaterial(
+        id: 'mat_pvc50',
+        name: 'PVC Pipe 50mm',
+        category: 'Plumbing',
+        unit: 'pcs',
+        lowStockThreshold: 15,
+        currentQty: 42,
+        notes: '',
+        createdAt: daysAgo(24),
+      ),
+      StoreMaterial(
+        id: 'mat_paint',
+        name: 'Wall Paint (White)',
+        category: 'Finishing',
+        unit: 'gallon',
+        lowStockThreshold: 8,
+        currentQty: 0,
+        notes: 'Finished — waiting next delivery',
+        createdAt: daysAgo(20),
+      ),
+      StoreMaterial(
+        id: 'mat_wire',
+        name: 'Electric Cable 2.5mm',
+        category: 'Electrical',
+        unit: 'roll',
+        lowStockThreshold: 6,
+        currentQty: 5,
+        notes: 'Shelf C2',
+        createdAt: daysAgo(18),
+      ),
+    ];
+
+    final storeVouchers = [
+      StoreVoucher(
+        id: 'vch_1',
+        voucherNo: 'IN-0001',
+        type: StoreMovementType.stockIn,
+        partyLabel: 'Abay Trading Imports',
+        note: 'Batch #AB-104 delivery truck',
+        date: daysAgo(14),
+        items: const [
+          StoreVoucherItem(
+            materialId: 'mat_cement',
+            materialName: 'Dangote Cement',
+            unit: 'bag',
+            qtyDelta: 150,
+          ),
+          StoreVoucherItem(
+            materialId: 'mat_rebar12',
+            materialName: 'Rebar 12mm',
+            unit: 'bar',
+            qtyDelta: 60,
+          ),
+        ],
+      ),
+      StoreVoucher(
+        id: 'vch_2',
+        voucherNo: 'OUT-0001',
+        type: StoreMovementType.stockOut,
+        partyLabel: 'To Shop',
+        note: 'Morning restock',
+        date: daysAgo(5),
+        items: const [
+          StoreVoucherItem(
+            materialId: 'mat_cement',
+            materialName: 'Dangote Cement',
+            unit: 'bag',
+            qtyDelta: -45,
+          ),
+          StoreVoucherItem(
+            materialId: 'mat_rebar12',
+            materialName: 'Rebar 12mm',
+            unit: 'bar',
+            qtyDelta: -26,
+          ),
+          StoreVoucherItem(
+            materialId: 'mat_paint',
+            materialName: 'Wall Paint (White)',
+            unit: 'gallon',
+            qtyDelta: -10,
+          ),
+        ],
+      ),
+      StoreVoucher(
+        id: 'vch_3',
+        voucherNo: 'OUT-0002',
+        type: StoreMovementType.stockOut,
+        partyLabel: 'Dawit Hardware Store',
+        note: 'Picked up by driver',
+        date: daysAgo(2),
+        items: const [
+          StoreVoucherItem(
+            materialId: 'mat_cement',
+            materialName: 'Dangote Cement',
+            unit: 'bag',
+            qtyDelta: -25,
+          ),
+          StoreVoucherItem(
+            materialId: 'mat_pvc50',
+            materialName: 'PVC Pipe 50mm',
+            unit: 'pcs',
+            qtyDelta: -18,
+          ),
+        ],
+      ),
+    ];
+
     return LedgerSnapshot(
       contacts: contacts,
       entries: entries,
@@ -363,6 +492,8 @@ class DemoData {
       teamMembers: teamMembers,
       activeMemberId: 'usr_owner',
       receiptSubmissions: receiptSubmissions,
+      storeMaterials: storeMaterials,
+      storeVouchers: storeVouchers,
       settings: const BusinessSettings(
         businessName: 'TradeLedger Demo',
         language: AppLanguage.en,

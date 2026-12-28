@@ -4,6 +4,7 @@ import 'package:trade_ledger/core/formatters.dart';
 import 'package:trade_ledger/data/ledger_repository.dart';
 import 'package:trade_ledger/main.dart';
 import 'package:trade_ledger/models/ledger_models.dart';
+import 'package:trade_ledger/models/store_models.dart';
 import 'package:trade_ledger/state/ledger_controller.dart';
 
 void main() {
@@ -362,6 +363,100 @@ void main() {
         controller.receiptSubmissions.any((r) => r.id == 'rcpt_1'),
         isFalse,
       );
+    });
+  });
+
+  group('Phase 2 StoreHouse Management', () {
+    test(
+        'Multi-item IN & OUT vouchers update stock, block over-withdrawals, reverse cleanly, and have zero ETB debt impact',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      final initialReceivable = controller.totalReceivable;
+      final initialPayable = controller.totalPayable;
+      final initialCash = controller.cashOnHand;
+
+      // Add 2 new materials
+      final matA = await controller.addStoreMaterial(
+        name: 'Iron Sheet',
+        category: 'Roofing',
+        unit: 'pcs',
+        openingQty: 10,
+        lowStockThreshold: 5,
+      );
+      final matB = await controller.addStoreMaterial(
+        name: 'Nails 4inch',
+        category: 'Hardware',
+        unit: 'kg',
+        openingQty: 2,
+        lowStockThreshold: 4,
+      );
+      expect(matB.isLowStock, isTrue);
+
+      // Multi-item IN voucher (optional empty From label)
+      final inRes = await controller.createStoreVoucher(
+        type: StoreMovementType.stockIn,
+        lines: [
+          (materialId: matA.id, qty: 20),
+          (materialId: matB.id, qty: 10),
+        ],
+      );
+      expect(inRes.error, isNull);
+      expect(inRes.voucher!.voucherNo, startsWith('IN-'));
+      expect(controller.materialById(matA.id)!.currentQty, 30);
+      expect(controller.materialById(matB.id)!.currentQty, 12);
+
+      // Block OUT voucher requesting more than left
+      final badOut = await controller.createStoreVoucher(
+        type: StoreMovementType.stockOut,
+        partyLabel: 'To Shop',
+        lines: [(materialId: matB.id, qty: 50)],
+      );
+      expect(badOut.error, isNotNull);
+      expect(controller.materialById(matB.id)!.currentQty, 12);
+
+      // Valid multi-item OUT voucher (defaults to "To Shop")
+      final outRes = await controller.createStoreVoucher(
+        type: StoreMovementType.stockOut,
+        partyLabel: 'To Shop',
+        lines: [
+          (materialId: matA.id, qty: 30), // finishes matA!
+          (materialId: matB.id, qty: 5),
+        ],
+      );
+      expect(outRes.error, isNull);
+      expect(outRes.voucher!.partyLabel, 'To Shop');
+      expect(controller.materialById(matA.id)!.isFinished, isTrue);
+      expect(controller.materialById(matB.id)!.currentQty, 7);
+
+      // Zero ETB debt/cash side-effects!
+      expect(controller.totalReceivable, initialReceivable);
+      expect(controller.totalPayable, initialPayable);
+      expect(controller.cashOnHand, initialCash);
+
+      // Reverse/delete OUT voucher restores exact stock
+      final delErr = await controller.deleteStoreVoucher(outRes.voucher!.id);
+      expect(delErr, isNull);
+      expect(controller.materialById(matA.id)!.currentQty, 30);
+      expect(controller.materialById(matB.id)!.currentQty, 12);
+
+      // JSON round-trip preserves storeMaterials and storeVouchers
+      final backup = LedgerSnapshot.fromJson(
+        (await MemoryLedgerRepository(
+          LedgerSnapshot(
+            contacts: controller.contacts,
+            entries: controller.entries,
+            payments: controller.payments,
+            settings: controller.settings,
+            storeMaterials: controller.storeMaterials,
+            storeVouchers: controller.storeVouchers,
+          ),
+        ).load())
+            .toJson(),
+      );
+      expect(backup.storeMaterials.length, controller.storeMaterials.length);
+      expect(backup.storeVouchers.length, controller.storeVouchers.length);
     });
   });
 }

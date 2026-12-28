@@ -12,9 +12,14 @@ import 'approvals_screen.dart';
 import 'contact_detail_screen.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.onNavigateLedger});
+  const HomeScreen({
+    super.key,
+    required this.onNavigateLedger,
+    this.onOpenStore,
+  });
 
   final ValueChanged<int> onNavigateLedger;
+  final VoidCallback? onOpenStore;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +58,30 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         actions: [
+          if (onOpenStore != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: TextButton.icon(
+                onPressed: onOpenStore,
+                style: TextButton.styleFrom(
+                  foregroundColor: StoreColors.teal,
+                  backgroundColor: StoreColors.tealSoft,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                icon: const Icon(Icons.warehouse_outlined, size: 15),
+                label: Text(
+                  s.storeSwitchLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
           if (controller.isCloudSignedIn)
             IconButton(
               tooltip: s.liveSyncNow,

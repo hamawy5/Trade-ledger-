@@ -424,4 +424,89 @@ class AppStrings {
   String get unlinkedParty => _t('Unlinked contact', 'ያልተገናኘ ሰው');
   String get suggestedMatchHint => _t('Auto-matched via saved account/alias', 'በተቀመጠ ሂሳብ/ስም ተዛምዷል');
   String get deletePendingReceiptTitle => _t('Delete receipt entry?', 'ይህን ደረሰኝ ይሰረዝ?');
+
+  // Phase 2 — StoreHouse (Pure Store Management)
+  String get storeAppName => _t('StoreHouse', 'መጋዘን');
+  String get storeSwitchLabel => _t('Store', 'መጋዘን');
+  String get ledgerSwitchLabel => _t('Ledger', 'እዳዎች');
+  String get storeSubtitle => _t('Materials in, out & left on shelf', 'የገቡ፣ የወጡ እና የቀሩ እቃዎች');
+  String get storeNavOverview => _t('Overview', 'ማጠቃለያ');
+  String get storeNavMaterials => _t('Materials', 'እቃዎች');
+  String get storeNavMovements => _t('Movements', 'እንቅስቃሴ');
+  String get swipeHintToStore => _t('Swipe → Store', 'ወደ መጋዘን →');
+
+  String get storeTotalItems => _t('Total Items', 'ጠቅላላ እቃዎች');
+  String get storeInStock => _t('In Stock', 'በመጋዘን ያለ');
+  String get storeLowStock => _t('Low Stock', 'እያለቀ ያለ');
+  String get storeFinished => _t('Finished', 'ያለቀ');
+  String get storeLeftSuffix => _t('left', 'ቀሪ');
+
+  String get storeActionIn => _t('Materials In', 'እቃ ገባ');
+  String get storeActionInDesc => _t('Register new goods entering the store', 'ወደ መጋዘን የገቡ አዲስ እቃዎችን መዝግብ');
+  String get storeActionOut => _t('Materials Out', 'እቃ ወጣ');
+  String get storeActionOutDesc => _t('Record items taken out to shop or buyer', 'ከመጋዘን ወደ ሱቅ ወይም ገዢ የወጡ እቃዎችን መዝግብ');
+  String get storeActionAdjust => _t('Adjust Stock', 'ቆጠራ አስተካክል');
+  String get storeActionAdjustDesc => _t('Fix damaged, returned, or recounted qty', 'የተበላሸ፣ የተመለሰ ወይም የቆጠራ ልዩነት አስተካክል');
+  String get storeNewMaterial => _t('New Material', 'አዲስ እቃ');
+  String get storeEditMaterial => _t('Edit Material', 'እቃ አርትዕ');
+  String get storeRestock => _t('Restock', 'ጨምር');
+  String get storeTakeOut => _t('Take Out', 'አውጣ');
+  String get storeNeedsAttention => _t('Low & Finished Materials', 'ያለቁና እያለቁ ያሉ እቃዎች');
+  String get storeAllStockHealthy => _t('All materials are well stocked', 'ሁሉም እቃዎች በበቂ ሁኔታ አሉ');
+  String get storeMostMoved => _t('Most Moved (30d)', 'በብዛት የተንቀሳቀሱ (30 ቀን)');
+  String get storeRecentVouchers => _t('Recent Vouchers', 'የቅርብ ደረሰኞች');
+  String get storeNoMaterials => _t('No materials registered yet', 'እስካሁን እቃ አልተመዘገበም');
+  String get storeNoVouchers => _t('No store movements recorded yet', 'እስካሁን የመጋዘን እንቅስቃሴ የለም');
+  String get storeSearchHint => _t('Search material, category, voucher...', 'እቃ፣ ምድብ ወይም ደረሰኝ ፈልግ...');
+
+  String get storeFieldName => _t('Material Name', 'የእቃው ስም');
+  String get storeFieldCategory => _t('Category (optional)', 'ምድብ (አማራጭ)');
+  String get storeFieldUnit => _t('Unit', 'መለኪያ');
+  String get storeFieldOpeningQty => _t('Opening Qty in Store', 'አሁን መጋዘን ውስጥ ያለ ብዛት');
+  String get storeFieldAlertAt => _t('Low-Stock Alert At', 'ማስጠንቀቂያ ገደብ');
+  String get storeFieldFromOptional => _t('From (optional)', 'ከየት / ከማን (አማራጭ)');
+  String get storeFieldFromHint => _t('e.g. Haji Ahmed or Truck 12', 'ለምሳሌ ሃጂ አህመድ ወይም መኪና 12');
+  String get storeFieldToOptional => _t('To (optional)', 'ወዴት / ለማን (አማራጭ)');
+  String get storeDefaultToShop => _t('To Shop', 'ወደ ሱቅ');
+  String get storePickContact => _t('Pick contact', 'ሰው ምረጥ');
+  String get storeAddItemLine => _t('Add Material', 'እቃ ጨምር');
+  String get storeVoucherNoteHint => _t('Optional note (no ETB debt created)', 'ማስታወሻ (ምንም የብር እዳ አይመዘግብም)');
+  String get storeSelectMaterial => _t('Select material', 'እቃ ይምረጡ');
+  String get storeQtyLabel => _t('Qty', 'ብዛት');
+  String get storeAddOneLineError => _t('Add at least one material with quantity > 0', 'ቢያንስ አንድ እቃና ብዛት ያስገቡ');
+  String storeNotEnoughStock(String name, String avail) =>
+      _t('Not enough $name in store ($avail left)', '$name በቂ የለም ($avail ብቻ ቀርቷል)');
+  String get storeSavedMaterial => _t('Material saved', 'እቃው ተቀምጧል');
+  String storeSavedVoucher(String no) => _t('Voucher $no recorded', 'ደረሰኝ $no ተመዝግቧል');
+  String get storeDeleteVoucherTitle => _t('Reverse & delete voucher?', 'ይህን ደረሰኝ መሰረዝ ይፈልጋሉ?');
+  String get storeDeleteVoucherBody => _t(
+    'Material quantities in the store will be restored automatically.',
+    'የመጋዘን እቃዎች ብዛት በራስ-ሰር ወደ ቀድሞው ይመለሳል።',
+  );
+  String get storeVoucherDeleted => _t('Voucher reversed & stock restored', 'ደረሰኙ ተሰርዞ ብዛቱ ተመልሷል');
+  String get storeDeleteMaterialTitle => _t('Delete material?', 'እቃው ይሰረዝ?');
+  String get storeDeleteMaterialBody => _t(
+    'Past voucher history will keep the material name for reference.',
+    'ያለፉ ደረሰኞች የእቃውን ስም ለታሪክ ይይዛሉ።',
+  );
+  String get storeAdjustmentQtyHint => _t('Use + to add, − to subtract', 'ለመጨመር +፣ ለመቀነስ − ይጠቀሙ');
+  String get storeMovementHistory => _t('Stock History', 'የእንቅስቃሴ ታሪክ');
+  String get storeQuickActions => _t('Quick Store Actions', 'ፈጣን የመጋዘን ተግባራት');
+  String get storeFilterEntered => _t('Entered (IN)', 'የገባ (IN)');
+  String get storeFilterExited => _t('Exited (OUT)', 'የወጣ (OUT)');
+  String get storeFilterAdjusted => _t('Adjusted', 'የተስተካከለ');
+  String storeMovementTypeLabel(String type) {
+    switch (type) {
+      case 'stockIn':
+        return _t('Entered Store', 'ወደ መጋዘን ገባ');
+      case 'stockOut':
+        return _t('Exited Store', 'ከመጋዘን ወጣ');
+      default:
+        return _t('Adjusted', 'ተስተካከለ');
+    }
+  }
+  String storeAfterPreview(String after, String unit) =>
+      _t('→ $after $unit left', '→ $after $unit ይቀራል');
+  String storeItemsCount(int count) =>
+      count == 1 ? _t('1 item', '1 እቃ') : _t('$count items', '$count እቃዎች');
 }

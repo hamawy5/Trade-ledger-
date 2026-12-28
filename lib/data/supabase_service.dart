@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../core/supabase_config.dart';
 import '../models/approval_models.dart';
 import '../models/ledger_models.dart';
+import '../models/store_models.dart';
 
 /// Thin wrapper around Supabase Auth, CRUD, RPCs, and Realtime sync.
 /// Stays inactive when [SupabaseConfig.isConfigured] is false so local/demo
@@ -103,6 +104,71 @@ class SupabaseService {
     final entryList = await entryFuture;
     final paymentList = await paymentFuture;
     final receiptList = await receiptFuture;
+
+    // StoreHouse tables (safe fallback if migration 0004 hasn't been run yet)
+    List<StoreMaterial> storeMaterials = const [];
+    List<StoreVoucher> storeVouchers = const [];
+    try {
+      final matList = await client
+          .from('store_materials')
+          .select()
+          .eq('business_id', businessId)
+          .order('name');
+      final vchList = await client
+          .from('store_vouchers')
+          .select()
+          .eq('business_id', businessId)
+          .order('voucher_date', ascending: false);
+      final vchItemList = await client
+          .from('store_voucher_items')
+          .select()
+          .eq('business_id', businessId);
+
+      final itemsByVoucher = <String, List<StoreVoucherItem>>{};
+      for (final row in vchItemList) {
+        final vid = row['voucher_id'] as String;
+        itemsByVoucher.putIfAbsent(vid, () => []).add(
+              StoreVoucherItem(
+                materialId: row['material_id'] as String? ?? '',
+                materialName: row['material_name'] as String? ?? '',
+                unit: row['unit'] as String? ?? 'pcs',
+                qtyDelta: (row['qty_delta'] as num).toDouble(),
+              ),
+            );
+      }
+
+      storeMaterials = matList.map((m) {
+        return StoreMaterial(
+          id: m['id'] as String,
+          name: m['name'] as String? ?? '',
+          category: m['category'] as String? ?? '',
+          unit: m['unit'] as String? ?? 'pcs',
+          lowStockThreshold:
+              (m['low_stock_threshold'] as num?)?.toDouble() ?? 5,
+          currentQty: (m['current_qty'] as num?)?.toDouble() ?? 0,
+          notes: m['notes'] as String? ?? '',
+          createdAt: DateTime.parse(m['created_at'] as String),
+        );
+      }).toList();
+
+      storeVouchers = vchList.map((v) {
+        final id = v['id'] as String;
+        return StoreVoucher(
+          id: id,
+          voucherNo: v['voucher_no'] as String? ?? '',
+          type: StoreMovementType.values.firstWhere(
+            (t) => t.name == (v['type'] as String?),
+            orElse: () => StoreMovementType.stockIn,
+          ),
+          partyLabel: v['party_label'] as String? ?? '',
+          note: v['note'] as String? ?? '',
+          date: DateTime.parse(v['voucher_date'] as String),
+          items: itemsByVoucher[id] ?? const [],
+        );
+      }).toList();
+    } catch (_) {
+      // Ignore until 0004_phase2_store_management.sql is applied
+    }
 
     final membersById = <String, String>{
       for (final m in profList)
@@ -231,6 +297,8 @@ class SupabaseService {
           createdAt: DateTime.parse(s['created_at'] as String),
         );
       }).toList(),
+      storeMaterials: storeMaterials,
+      storeVouchers: storeVouchers,
     );
 
     return (snapshot: snapshot, businessId: businessId);
@@ -273,6 +341,9 @@ class SupabaseService {
       'ledger_entries',
       'payments',
       'receipt_submissions',
+      'store_materials',
+      'store_vouchers',
+      'store_voucher_items',
     ]) {
       channel.onPostgresChanges(
         event: PostgresChangeEvent.all,
@@ -497,5 +568,87 @@ class SupabaseService {
     } catch (_) {
       return null;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // StoreHouse (Phase 2 — Pure Store Management)
+  // ---------------------------------------------------------------------------
+
+  static Future<String> insertStoreMaterial(
+    String businessId,
+    StoreMaterial m,
+  ) async {
+    final row = await client
+        .from('store_materials')
+        .insert({
+          'business_id': businessId,
+          'name': m.name,
+          'category': m.category,
+          'unit': m.unit,
+          'low_stock_threshold': m.lowStockThreshold,
+          'current_qty': m.currentQty,
+          'notes': m.notes,
+          'created_by': currentUser?.id,
+        })
+        .select('id')
+        .single();
+    return row['id'] as String;
+  }
+
+  static Future<void> updateStoreMaterial(StoreMaterial m) async {
+    await client.from('store_materials').update({
+      'name': m.name,
+      'category': m.category,
+      'unit': m.unit,
+      'low_stock_threshold': m.lowStockThreshold,
+      'current_qty': m.currentQty,
+      'notes': m.notes,
+      'updated_at': DateTime.now().toIso8601String(),
+    }).eq('id', m.id);
+  }
+
+  static Future<void> deleteStoreMaterial(String id) async {
+    await client.from('store_materials').delete().eq('id', id);
+  }
+
+  static Future<String> insertStoreVoucher(
+    String businessId,
+    StoreVoucher v,
+  ) async {
+    final row = await client
+        .from('store_vouchers')
+        .insert({
+          'business_id': businessId,
+          'voucher_no': v.voucherNo,
+          'type': v.type.name,
+          'party_label': v.partyLabel,
+          'note': v.note,
+          'voucher_date': v.date.toIso8601String(),
+          'created_by': currentUser?.id,
+        })
+        .select('id')
+        .single();
+    final voucherId = row['id'] as String;
+
+    if (v.items.isNotEmpty) {
+      await client.from('store_voucher_items').insert(
+            v.items
+                .map((item) => {
+                      'business_id': businessId,
+                      'voucher_id': voucherId,
+                      'material_id':
+                          item.materialId.isEmpty ? null : item.materialId,
+                      'material_name': item.materialName,
+                      'unit': item.unit,
+                      'qty_delta': item.qtyDelta,
+                    })
+                .toList(),
+          );
+    }
+    return voucherId;
+  }
+
+  static Future<void> deleteStoreVoucher(String id) async {
+    await client.from('store_vouchers').delete().eq('id', id);
   }
 }

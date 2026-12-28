@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'approval_models.dart';
+import 'store_models.dart';
 
 enum AppLanguage { en, am }
 
@@ -384,6 +385,8 @@ class LedgerSnapshot {
     this.teamMembers = const [],
     this.activeMemberId,
     this.receiptSubmissions = const [],
+    this.storeMaterials = const [],
+    this.storeVouchers = const [],
   });
 
   final List<Contact> contacts;
@@ -393,9 +396,11 @@ class LedgerSnapshot {
   final List<TeamMember> teamMembers;
   final String? activeMemberId;
   final List<ReceiptSubmission> receiptSubmissions;
+  final List<StoreMaterial> storeMaterials;
+  final List<StoreVoucher> storeVouchers;
 
   Map<String, dynamic> toJson() => {
-        'version': 2,
+        'version': 3,
         'contacts': contacts.map((e) => e.toJson()).toList(),
         'entries': entries.map((e) => e.toJson()).toList(),
         'payments': payments.map((e) => e.toJson()).toList(),
@@ -404,6 +409,8 @@ class LedgerSnapshot {
         'activeMemberId': activeMemberId,
         'receiptSubmissions':
             receiptSubmissions.map((e) => e.toJson()).toList(),
+        'storeMaterials': storeMaterials.map((e) => e.toJson()).toList(),
+        'storeVouchers': storeVouchers.map((e) => e.toJson()).toList(),
       };
 
   String toJsonString() => const JsonEncoder.withIndent('  ').convert(toJson());
@@ -428,6 +435,12 @@ class LedgerSnapshot {
         activeMemberId: json['activeMemberId'] as String?,
         receiptSubmissions: (json['receiptSubmissions'] as List<dynamic>? ?? [])
             .map((e) => ReceiptSubmission.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        storeMaterials: (json['storeMaterials'] as List<dynamic>? ?? [])
+            .map((e) => StoreMaterial.fromJson(e as Map<String, dynamic>))
+            .toList(),
+        storeVouchers: (json['storeVouchers'] as List<dynamic>? ?? [])
+            .map((e) => StoreVoucher.fromJson(e as Map<String, dynamic>))
             .toList(),
       );
 }
