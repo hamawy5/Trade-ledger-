@@ -10,6 +10,7 @@ Future<void> showStoreVoucherSheet(
   BuildContext context, {
   required StoreMovementType initialType,
   String? preselectedMaterialId,
+  String? preselectedVariantId,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -20,16 +21,23 @@ Future<void> showStoreVoucherSheet(
       child: _StoreVoucherSheet(
         initialType: initialType,
         preselectedMaterialId: preselectedMaterialId,
+        preselectedVariantId: preselectedVariantId,
       ),
     ),
   );
 }
 
 class _VoucherLineDraft {
-  _VoucherLineDraft({this.materialId, String qtyText = ''})
-      : qtyCtrl = TextEditingController(text: qtyText);
+  _VoucherLineDraft({
+    this.materialId,
+    this.variantId,
+    this.selectedUnit,
+    String qtyText = '',
+  }) : qtyCtrl = TextEditingController(text: qtyText);
 
   String? materialId;
+  String? variantId;
+  String? selectedUnit;
   final TextEditingController qtyCtrl;
 
   void dispose() => qtyCtrl.dispose();
@@ -39,10 +47,12 @@ class _StoreVoucherSheet extends StatefulWidget {
   const _StoreVoucherSheet({
     required this.initialType,
     this.preselectedMaterialId,
+    this.preselectedVariantId,
   });
 
   final StoreMovementType initialType;
   final String? preselectedMaterialId;
+  final String? preselectedVariantId;
 
   @override
   State<_StoreVoucherSheet> createState() => _StoreVoucherSheetState();
@@ -60,16 +70,42 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
   void initState() {
     super.initState();
     _type = widget.initialType;
-    final s = context.read<LedgerController>().strings;
+    final controller = context.read<LedgerController>();
+    final s = controller.strings;
     _partyCtrl = TextEditingController(
       text: _type == StoreMovementType.stockOut ? s.storeDefaultToShop : '',
     );
     _noteCtrl = TextEditingController();
 
-    final materials = context.read<LedgerController>().storeMaterials;
-    final defaultMatId = widget.preselectedMaterialId ??
-        (materials.isNotEmpty ? materials.first.id : null);
-    _lines.add(_VoucherLineDraft(materialId: defaultMatId));
+    final materials = controller.storeMaterials;
+    final defaultMat = widget.preselectedMaterialId != null
+        ? controller.materialById(widget.preselectedMaterialId)
+        : (materials.isNotEmpty ? materials.first : null);
+    _lines.add(_createLineForMaterial(
+      defaultMat,
+      variantId: widget.preselectedVariantId,
+    ));
+  }
+
+  _VoucherLineDraft _createLineForMaterial(
+    StoreMaterial? mat, {
+    String? variantId,
+  }) {
+    final defaultUnit = mat == null
+        ? null
+        : (_type == StoreMovementType.stockIn && mat.hasPackUnit
+            ? mat.packUnit
+            : mat.unit);
+    final defaultVarId = mat != null && mat.hasVariants
+        ? (variantId != null && mat.variantById(variantId) != null
+            ? variantId
+            : mat.variants.first.id)
+        : null;
+    return _VoucherLineDraft(
+      materialId: mat?.id,
+      variantId: defaultVarId,
+      selectedUnit: defaultUnit,
+    );
   }
 
   @override
@@ -96,15 +132,16 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
   void _addLine() {
     final materials = context.read<LedgerController>().storeMaterials;
     final used = _lines.map((l) => l.materialId).toSet();
-    String? nextId;
+    StoreMaterial? nextMat;
     for (final m in materials) {
-      if (!used.contains(m.id)) {
-        nextId = m.id;
+      if (!used.contains(m.id) || m.hasVariants) {
+        nextMat = m;
         break;
       }
     }
+    nextMat ??= materials.isNotEmpty ? materials.first : null;
     setState(() {
-      _lines.add(_VoucherLineDraft(materialId: nextId));
+      _lines.add(_createLineForMaterial(nextMat));
     });
   }
 
@@ -164,13 +201,23 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
     final controller = context.read<LedgerController>();
     final s = controller.strings;
 
-    final parsedLines = <({String materialId, double qty})>[];
+    final parsedLines = <({
+      String materialId,
+      String? variantId,
+      double qty,
+      String? unit,
+    })>[];
     for (final line in _lines) {
       if (line.materialId == null) continue;
       final qty =
           double.tryParse(line.qtyCtrl.text.replaceAll(',', '').trim()) ?? 0;
       if (qty.abs() > 0.0001) {
-        parsedLines.add((materialId: line.materialId!, qty: qty));
+        parsedLines.add((
+          materialId: line.materialId!,
+          variantId: line.variantId,
+          qty: qty,
+          unit: line.selectedUnit,
+        ));
       }
     }
 
@@ -244,9 +291,9 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                     setState(() {
                       if (_lines.length == 1 &&
                           _lines.first.materialId == null) {
-                        _lines.first.materialId = created.id;
+                        _lines[0] = _createLineForMaterial(created);
                       } else {
-                        _lines.add(_VoucherLineDraft(materialId: created.id));
+                        _lines.add(_createLineForMaterial(created));
                       }
                     });
                   }
@@ -352,11 +399,9 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                       if (created != null && mounted) {
                         setState(() {
                           if (_lines.isEmpty) {
-                            _lines.add(
-                              _VoucherLineDraft(materialId: created.id),
-                            );
+                            _lines.add(_createLineForMaterial(created));
                           } else {
-                            _lines.first.materialId = created.id;
+                            _lines[0] = _createLineForMaterial(created);
                           }
                         });
                       }
@@ -383,16 +428,29 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
             ...List.generate(_lines.length, (i) {
               final line = _lines[i];
               final mat = controller.materialById(line.materialId);
+              final activeUnit = (line.selectedUnit != null &&
+                      line.selectedUnit!.isNotEmpty)
+                  ? line.selectedUnit!
+                  : (mat?.unit ?? '');
+              final usingPack = mat != null &&
+                  mat.hasPackUnit &&
+                  activeUnit.toLowerCase() == mat.packUnit.toLowerCase();
+              final factor = usingPack ? mat.unitsPerPack : 1.0;
+
               final rawQty = double.tryParse(
                     line.qtyCtrl.text.replaceAll(',', '').trim(),
                   ) ??
                   0;
-              final delta = _type == StoreMovementType.stockIn
-                  ? rawQty.abs()
-                  : _type == StoreMovementType.stockOut
-                      ? -rawQty.abs()
-                      : rawQty;
-              final afterQty = mat != null ? mat.currentQty + delta : null;
+              final baseDelta = (_type == StoreMovementType.stockIn
+                      ? rawQty.abs()
+                      : _type == StoreMovementType.stockOut
+                          ? -rawQty.abs()
+                          : rawQty) *
+                  factor;
+
+              final currentBaseQty = mat?.qtyFor(variantId: line.variantId);
+              final afterQty =
+                  currentBaseQty != null ? currentBaseQty + baseDelta : null;
               final overStock = _type == StoreMovementType.stockOut &&
                   afterQty != null &&
                   afterQty < -0.001;
@@ -435,15 +493,29 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                                   (m) => DropdownMenuItem<String?>(
                                     value: m.id,
                                     child: Text(
-                                      '${m.name} (${formatQty(m.currentQty)} ${m.unit})',
+                                      '${m.name} (${m.formatStock(m.effectiveQty)})',
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(fontSize: 13),
                                     ),
                                   ),
                                 )
                                 .toList(),
-                            onChanged: (v) =>
-                                setState(() => line.materialId = v),
+                            onChanged: (v) {
+                              final nextMat = controller.materialById(v);
+                              setState(() {
+                                line.materialId = v;
+                                line.variantId =
+                                    nextMat != null && nextMat.hasVariants
+                                        ? nextMat.variants.first.id
+                                        : null;
+                                line.selectedUnit = nextMat == null
+                                    ? null
+                                    : (_type == StoreMovementType.stockIn &&
+                                            nextMat.hasPackUnit
+                                        ? nextMat.packUnit
+                                        : nextMat.unit);
+                              });
+                            },
                           ),
                         ),
                         if (_lines.length > 1) ...[
@@ -462,6 +534,100 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                         ],
                       ],
                     ),
+                    // Variant / Size selector chips (when material has variants)
+                    if (mat != null && mat.hasVariants) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        s.storeSelectVariant,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: StoreColors.inkMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: mat.variants.map((v) {
+                          final selected = line.variantId == v.id;
+                          return ChoiceChip(
+                            label: Text(
+                              '${v.label} (${formatQty(v.currentQty)})',
+                            ),
+                            selected: selected,
+                            onSelected: (_) =>
+                                setState(() => line.variantId = v.id),
+                            selectedColor: StoreColors.tealSoft,
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight:
+                                  selected ? FontWeight.w700 : FontWeight.w500,
+                              color: selected
+                                  ? StoreColors.teal
+                                  : StoreColors.inkSecondary,
+                            ),
+                            side: BorderSide(
+                              color: selected
+                                  ? StoreColors.teal
+                                  : StoreColors.border,
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                    // Unit toggle chips (when material has Pack/Box conversion)
+                    if (mat != null && mat.hasPackUnit) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            '${s.storeUnitLabel}:',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: StoreColors.inkMuted,
+                            ),
+                          ),
+                          ...[mat.packUnit, mat.unit].map((u) {
+                            final selected =
+                                activeUnit.toLowerCase() == u.toLowerCase();
+                            return ChoiceChip(
+                              label: Text(
+                                u == mat.packUnit
+                                    ? '$u (×${formatQty(mat.unitsPerPack)})'
+                                    : u,
+                              ),
+                              selected: selected,
+                              onSelected: (_) =>
+                                  setState(() => line.selectedUnit = u),
+                              selectedColor: StoreColors.ochreSoft,
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? StoreColors.ochre
+                                    : StoreColors.inkSecondary,
+                              ),
+                              side: BorderSide(
+                                color: selected
+                                    ? StoreColors.ochre
+                                    : StoreColors.border,
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Row(
                       children: [
@@ -481,7 +647,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                             ),
                             decoration: InputDecoration(
                               labelText: s.storeQtyLabel,
-                              suffixText: mat?.unit ?? '',
+                              suffixText: activeUnit,
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -491,11 +657,13 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        if (mat != null && afterQty != null)
+                        if (mat != null &&
+                            currentBaseQty != null &&
+                            afterQty != null)
                           Expanded(
                             child: Text(
-                              '${formatQty(mat.currentQty)} ${mat.unit} '
-                              '${s.storeAfterPreview(formatQty(afterQty), mat.unit)}',
+                              '${mat.formatStock(currentBaseQty)} → '
+                              '${mat.formatStock(afterQty)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,

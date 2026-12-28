@@ -299,7 +299,7 @@ class StoreOverviewScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                  '${formatQty(mat.currentQty)} ${mat.unit} ${s.storeLeftSuffix}'
+                                  '${mat.formatStock(mat.effectiveQty)} ${s.storeLeftSuffix}'
                                   ' · ${mat.isFinished ? s.storeFinished : s.storeLowStock}',
                                   style: TextStyle(
                                     fontSize: 12,

@@ -398,8 +398,8 @@ void main() {
       final inRes = await controller.createStoreVoucher(
         type: StoreMovementType.stockIn,
         lines: [
-          (materialId: matA.id, qty: 20),
-          (materialId: matB.id, qty: 10),
+          (materialId: matA.id, variantId: null, qty: 20, unit: null),
+          (materialId: matB.id, variantId: null, qty: 10, unit: null),
         ],
       );
       expect(inRes.error, isNull);
@@ -411,7 +411,7 @@ void main() {
       final badOut = await controller.createStoreVoucher(
         type: StoreMovementType.stockOut,
         partyLabel: 'To Shop',
-        lines: [(materialId: matB.id, qty: 50)],
+        lines: [(materialId: matB.id, variantId: null, qty: 50, unit: null)],
       );
       expect(badOut.error, isNotNull);
       expect(controller.materialById(matB.id)!.currentQty, 12);
@@ -421,8 +421,8 @@ void main() {
         type: StoreMovementType.stockOut,
         partyLabel: 'To Shop',
         lines: [
-          (materialId: matA.id, qty: 30), // finishes matA!
-          (materialId: matB.id, qty: 5),
+          (materialId: matA.id, variantId: null, qty: 30, unit: null),
+          (materialId: matB.id, variantId: null, qty: 5, unit: null),
         ],
       );
       expect(outRes.error, isNull);
@@ -457,6 +457,94 @@ void main() {
       );
       expect(backup.storeMaterials.length, controller.storeMaterials.length);
       expect(backup.storeVouchers.length, controller.storeVouchers.length);
+    });
+
+    test('Pack/unit conversion: enter 1 carton (24 pcs), exit 1 pcs -> 23 pcs left',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      final bolts = await controller.addStoreMaterial(
+        name: 'Anchor Bolts',
+        category: 'Hardware',
+        unit: 'pcs',
+        packUnit: 'carton',
+        unitsPerPack: 24,
+        openingQty: 0,
+        lowStockThreshold: 12,
+      );
+
+      // Enter 1 carton
+      final inRes = await controller.createStoreVoucher(
+        type: StoreMovementType.stockIn,
+        lines: [
+          (materialId: bolts.id, variantId: null, qty: 1, unit: 'carton'),
+        ],
+      );
+      expect(inRes.error, isNull);
+      expect(controller.materialById(bolts.id)!.currentQty, 24);
+      expect(
+        inRes.voucher!.items.first.formatMovementQty(),
+        '+1 carton (+24 pcs)',
+      );
+      expect(
+        controller.materialById(bolts.id)!.formatStock(28),
+        '1 carton + 4 pcs',
+      );
+
+      // Exit 1 pcs (NOT 1 carton!)
+      final outRes = await controller.createStoreVoucher(
+        type: StoreMovementType.stockOut,
+        partyLabel: 'To Shop',
+        lines: [
+          (materialId: bolts.id, variantId: null, qty: 1, unit: 'pcs'),
+        ],
+      );
+      expect(outRes.error, isNull);
+      expect(controller.materialById(bolts.id)!.currentQty, 23);
+      expect(outRes.voucher!.items.first.formatMovementQty(), '−1 pcs');
+      expect(
+        controller.materialById(bolts.id)!.formatStock(23),
+        '23 pcs',
+      );
+    });
+
+    test('Variants under 1 parent material: Lead Roll 150g, 200g, 250g',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      final leadRoll = await controller.addStoreMaterial(
+        name: 'Lead Roll',
+        category: 'Roofing',
+        unit: 'roll',
+        variants: const [
+          StoreVariant(id: 'v150', label: '150g', currentQty: 10, lowStockThreshold: 3),
+          StoreVariant(id: 'v200', label: '200g', currentQty: 5, lowStockThreshold: 3),
+          StoreVariant(id: 'v250', label: '250g', currentQty: 0, lowStockThreshold: 3),
+        ],
+      );
+      expect(leadRoll.effectiveQty, 15);
+      expect(leadRoll.isLowStock, isTrue); // because 250g is 0!
+
+      // Exit 4 of 150g and add 6 of 250g
+      final outRes = await controller.createStoreVoucher(
+        type: StoreMovementType.stockOut,
+        partyLabel: 'To Shop',
+        lines: [
+          (materialId: leadRoll.id, variantId: 'v150', qty: 4, unit: 'roll'),
+        ],
+      );
+      expect(outRes.error, isNull);
+      final updated = controller.materialById(leadRoll.id)!;
+      expect(updated.variantById('v150')!.currentQty, 6);
+      expect(updated.variantById('v200')!.currentQty, 5);
+      expect(updated.effectiveQty, 11);
+      expect(outRes.voucher!.items.first.displayName, 'Lead Roll (150g)');
+
+      // Reverse restores 150g to 10
+      await controller.deleteStoreVoucher(outRes.voucher!.id);
+      expect(controller.materialById(leadRoll.id)!.variantById('v150')!.currentQty, 10);
     });
   });
 }

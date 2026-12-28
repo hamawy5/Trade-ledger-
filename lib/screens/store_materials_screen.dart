@@ -184,9 +184,9 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                   ),
                 )
               else
-                ...history.map((v) {
-                  final item =
-                      v.items.firstWhere((i) => i.materialId == mat.id);
+                ...history.expand((v) => v.items
+                    .where((i) => i.materialId == mat.id)
+                    .map((item) {
                   final positive = item.qtyDelta >= 0;
                   return ListTile(
                     dense: true,
@@ -199,7 +199,8 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                       size: 19,
                     ),
                     title: Text(
-                      '${v.voucherNo}${v.partyLabel.isNotEmpty ? " · ${v.partyLabel}" : ""}',
+                      '${v.voucherNo}${item.variantLabel.isNotEmpty ? " · ${item.variantLabel}" : ""}'
+                      '${v.partyLabel.isNotEmpty ? " · ${v.partyLabel}" : ""}',
                       style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -210,14 +211,14 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                       style: const TextStyle(fontSize: 12),
                     ),
                     trailing: Text(
-                      '${positive ? '+' : ''}${formatQty(item.qtyDelta)} ${item.unit}',
+                      item.formatMovementQty(),
                       style: AppTextStyles.money.copyWith(
-                        fontSize: 14,
+                        fontSize: 13,
                         color: positive ? StoreColors.teal : StoreColors.ochre,
                       ),
                     ),
                   );
-                }),
+                })),
             ],
           ),
         ),
@@ -439,16 +440,20 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  formatQty(mat.currentQty),
+                                  mat.hasPackUnit
+                                      ? mat.formatStock(mat.effectiveQty)
+                                      : formatQty(mat.effectiveQty),
                                   style: AppTextStyles.money.copyWith(
-                                    fontSize: 22,
+                                    fontSize: mat.hasPackUnit ? 14.5 : 22,
                                     color: accent,
                                   ),
                                 ),
                                 Text(
-                                  '${mat.unit} ${s.storeLeftSuffix}',
+                                  mat.hasPackUnit
+                                      ? '(${formatQty(mat.effectiveQty)} ${mat.unit} · 1 ${mat.packUnit}=${formatQty(mat.unitsPerPack)})'
+                                      : '${mat.unit} ${s.storeLeftSuffix}',
                                   style: const TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 11,
                                     color: StoreColors.inkMuted,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -457,6 +462,60 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                             ),
                           ],
                         ),
+                        if (mat.hasVariants) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: mat.variants.map((v) {
+                              final vAccent = v.isFinished
+                                  ? StoreColors.terracotta
+                                  : v.isLowStock
+                                      ? StoreColors.ochre
+                                      : StoreColors.teal;
+                              final vBg = v.isFinished
+                                  ? StoreColors.terracottaSoft
+                                  : v.isLowStock
+                                      ? StoreColors.ochreSoft
+                                      : StoreColors.tealSoft;
+                              return InkWell(
+                                onTap: () => showStoreVoucherSheet(
+                                  context,
+                                  initialType: v.isFinished
+                                      ? StoreMovementType.stockIn
+                                      : StoreMovementType.stockOut,
+                                  preselectedMaterialId: mat.id,
+                                  preselectedVariantId: v.id,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: vBg,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: vAccent.withAlpha(65),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${v.label}: ${formatQty(v.currentQty)}',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: vAccent,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
                         const SizedBox(height: 10),
                         Row(
                           children: [

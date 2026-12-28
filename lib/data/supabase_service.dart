@@ -131,7 +131,11 @@ class SupabaseService {
               StoreVoucherItem(
                 materialId: row['material_id'] as String? ?? '',
                 materialName: row['material_name'] as String? ?? '',
+                variantId: row['variant_id'] as String? ?? '',
+                variantLabel: row['variant_label'] as String? ?? '',
                 unit: row['unit'] as String? ?? 'pcs',
+                enteredUnit: row['entered_unit'] as String? ?? '',
+                enteredQty: (row['entered_qty'] as num?)?.toDouble() ?? 0,
                 qtyDelta: (row['qty_delta'] as num).toDouble(),
               ),
             );
@@ -143,9 +147,14 @@ class SupabaseService {
           name: m['name'] as String? ?? '',
           category: m['category'] as String? ?? '',
           unit: m['unit'] as String? ?? 'pcs',
+          packUnit: m['pack_unit'] as String? ?? '',
+          unitsPerPack: (m['units_per_pack'] as num?)?.toDouble() ?? 1,
           lowStockThreshold:
               (m['low_stock_threshold'] as num?)?.toDouble() ?? 5,
           currentQty: (m['current_qty'] as num?)?.toDouble() ?? 0,
+          variants: (m['variants'] as List<dynamic>? ?? [])
+              .map((v) => StoreVariant.fromJson(v as Map<String, dynamic>))
+              .toList(),
           notes: m['notes'] as String? ?? '',
           createdAt: DateTime.parse(m['created_at'] as String),
         );
@@ -585,8 +594,11 @@ class SupabaseService {
           'name': m.name,
           'category': m.category,
           'unit': m.unit,
+          'pack_unit': m.packUnit,
+          'units_per_pack': m.unitsPerPack,
           'low_stock_threshold': m.lowStockThreshold,
-          'current_qty': m.currentQty,
+          'current_qty': m.effectiveQty,
+          'variants': m.variants.map((v) => v.toJson()).toList(),
           'notes': m.notes,
           'created_by': currentUser?.id,
         })
@@ -600,8 +612,11 @@ class SupabaseService {
       'name': m.name,
       'category': m.category,
       'unit': m.unit,
+      'pack_unit': m.packUnit,
+      'units_per_pack': m.unitsPerPack,
       'low_stock_threshold': m.lowStockThreshold,
-      'current_qty': m.currentQty,
+      'current_qty': m.effectiveQty,
+      'variants': m.variants.map((v) => v.toJson()).toList(),
       'notes': m.notes,
       'updated_at': DateTime.now().toIso8601String(),
     }).eq('id', m.id);
@@ -639,7 +654,11 @@ class SupabaseService {
                       'material_id':
                           item.materialId.isEmpty ? null : item.materialId,
                       'material_name': item.materialName,
+                      'variant_id': item.variantId,
+                      'variant_label': item.variantLabel,
                       'unit': item.unit,
+                      'entered_unit': item.enteredUnit,
+                      'entered_qty': item.enteredQty,
                       'qty_delta': item.qtyDelta,
                     })
                 .toList(),

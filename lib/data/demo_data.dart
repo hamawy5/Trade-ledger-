@@ -408,6 +408,48 @@ class DemoData {
         notes: 'Shelf C2',
         createdAt: daysAgo(18),
       ),
+      StoreMaterial(
+        id: 'mat_screws',
+        name: 'Drywall Screws',
+        category: 'Hardware',
+        unit: 'pcs',
+        packUnit: 'carton',
+        unitsPerPack: 24,
+        lowStockThreshold: 24,
+        currentQty: 28,
+        notes: '1 carton = 24 pcs',
+        createdAt: daysAgo(16),
+      ),
+      StoreMaterial(
+        id: 'mat_lead_roll',
+        name: 'Lead Roll',
+        category: 'Roofing',
+        unit: 'roll',
+        lowStockThreshold: 5,
+        currentQty: 14,
+        variants: const [
+          StoreVariant(
+            id: 'var_lead_150',
+            label: '150g',
+            currentQty: 10,
+            lowStockThreshold: 4,
+          ),
+          StoreVariant(
+            id: 'var_lead_200',
+            label: '200g',
+            currentQty: 4,
+            lowStockThreshold: 5,
+          ),
+          StoreVariant(
+            id: 'var_lead_250',
+            label: '250g',
+            currentQty: 0,
+            lowStockThreshold: 3,
+          ),
+        ],
+        notes: 'Grouped by weight',
+        createdAt: daysAgo(15),
+      ),
     ];
 
     final storeVouchers = [

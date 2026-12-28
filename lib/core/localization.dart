@@ -509,4 +509,25 @@ class AppStrings {
       _t('→ $after $unit left', '→ $after $unit ይቀራል');
   String storeItemsCount(int count) =>
       count == 1 ? _t('1 item', '1 እቃ') : _t('$count items', '$count እቃዎች');
+
+  // Phase 2.1 — Pack/Unit Conversion & Variants
+  String get storePackUnitSection => _t('Pack / Box Conversion (optional)', 'የካርቶን / ጥቅል ልወጣ (አማራጭ)');
+  String get storePackUnitDesc => _t(
+    'Enter by carton/box and exit by pcs — stock converts automatically.',
+    'በካርቶን አስገብተው በፍሬ ማውጣት ይችላሉ — ቆጠራው በራስ-ሰር ይቀየራል።',
+  );
+  String get storeBaseUnitLabel => _t('Smallest Unit (e.g. pcs, kg)', 'ትንሹ መለኪያ (ለምሳሌ pcs, kg)');
+  String get storePackUnitLabel => _t('Bulk Unit (e.g. carton, box)', 'ትልቁ መለኪያ (ለምሳሌ carton, box)');
+  String storePerPackLabel(String pack, String base) =>
+      _t('How many $base in 1 $pack?', 'በ1 $pack ውስጥ ስንት $base አለ?');
+  String get storeVariantsSection => _t('Variants / Sizes (optional)', 'መጠኖች / አይነቶች (አማራጭ)');
+  String get storeVariantsDesc => _t(
+    'Group sizes under one material (e.g. Lead Roll: 150g, 200g, 250g).',
+    'የተለያዩ መጠኖችን በአንድ እቃ ስር ይመዝግቡ (ለምሳሌ 150g, 200g, 250g)።',
+  );
+  String get storeAddVariant => _t('Add Variant', 'መጠን ጨምር');
+  String get storeVariantLabelHint => _t('e.g. 150g, 200g, 12mm', 'ለምሳሌ 150g, 200g, 12mm');
+  String get storeSelectVariant => _t('Select size / variant', 'መጠን / አይነት ይምረጡ');
+  String get storeUnitLabel => _t('Unit', 'መለኪያ');
+  String get storeTotalLabel => _t('Total', 'ጠቅላላ');
 }

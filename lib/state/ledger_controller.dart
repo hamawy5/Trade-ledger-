@@ -1393,17 +1393,27 @@ class LedgerController extends ChangeNotifier {
     required String name,
     String category = '',
     String unit = 'pcs',
+    String packUnit = '',
+    double unitsPerPack = 1,
     double lowStockThreshold = 5,
     double openingQty = 0,
+    List<StoreVariant> variants = const [],
     String notes = '',
   }) async {
+    final cleanPack = packUnit.trim();
+    final cleanFactor = cleanPack.isNotEmpty && unitsPerPack > 1 ? unitsPerPack : 1.0;
     final draft = StoreMaterial(
       id: _nextId('mat'),
       name: name.trim(),
       category: category.trim(),
       unit: unit.trim().isEmpty ? 'pcs' : unit.trim(),
+      packUnit: cleanPack,
+      unitsPerPack: cleanFactor,
       lowStockThreshold: lowStockThreshold < 0 ? 0 : lowStockThreshold,
-      currentQty: openingQty < 0 ? 0 : openingQty,
+      currentQty: variants.isNotEmpty
+          ? variants.fold<double>(0, (s, v) => s + v.currentQty)
+          : (openingQty < 0 ? 0 : openingQty),
+      variants: variants,
       notes: notes.trim(),
       createdAt: DateTime.now(),
     );
@@ -1413,8 +1423,11 @@ class LedgerController extends ChangeNotifier {
             name: draft.name,
             category: draft.category,
             unit: draft.unit,
+            packUnit: draft.packUnit,
+            unitsPerPack: draft.unitsPerPack,
             lowStockThreshold: draft.lowStockThreshold,
             currentQty: draft.currentQty,
+            variants: draft.variants,
             notes: draft.notes,
             createdAt: draft.createdAt,
           )
@@ -1428,11 +1441,12 @@ class LedgerController extends ChangeNotifier {
   Future<void> updateStoreMaterial(StoreMaterial updated) async {
     final idx = _storeMaterials.indexWhere((m) => m.id == updated.id);
     if (idx == -1) return;
-    _storeMaterials[idx] = updated;
+    final normalized = updated.copyWith(currentQty: updated.effectiveQty);
+    _storeMaterials[idx] = normalized;
     notifyListeners();
     await _persist();
     if (isCloudSignedIn) {
-      await SupabaseService.updateStoreMaterial(updated);
+      await SupabaseService.updateStoreMaterial(normalized);
     }
   }
 
@@ -1450,11 +1464,17 @@ class LedgerController extends ChangeNotifier {
     return null;
   }
 
-  /// Creates a multi-item IN / OUT / Adjustment voucher and updates material
-  /// quantities atomically. Returns an error string if validation fails.
+  /// Creates a multi-item IN / OUT / Adjustment voucher supporting:
+  /// • Pack/unit conversion (enter `1 carton` → converts to `24 pcs`, exit `1 pcs` → leaves `23 pcs`)
+  /// • Material variants (e.g. `Lead Roll` → `150g`, `200g`, `250g`)
   Future<({StoreVoucher? voucher, String? error})> createStoreVoucher({
     required StoreMovementType type,
-    required List<({String materialId, double qty})> lines,
+    required List<({
+      String materialId,
+      String? variantId,
+      double qty,
+      String? unit,
+    })> lines,
     String partyLabel = '',
     String note = '',
     DateTime? date,
@@ -1465,42 +1485,74 @@ class LedgerController extends ChangeNotifier {
       return (voucher: null, error: s.storeAddOneLineError);
     }
 
-    // Aggregate per material to validate total OUT against available qty
-    final deltaByMaterial = <String, double>{};
+    // Track per (materialId, variantId) delta in base units so multiple lines
+    // targeting the same material/variant aggregate cleanly for validation.
+    final deltaByKey = <String, double>{};
+    final voucherItems = <StoreVoucherItem>[];
+
     for (final line in cleanLines) {
-      final delta = type == StoreMovementType.stockIn
+      final mat = materialById(line.materialId);
+      if (mat == null) continue;
+
+      final variant = mat.hasVariants
+          ? (mat.variantById(line.variantId) ?? mat.variants.first)
+          : null;
+      final enteredUnit =
+          (line.unit != null && line.unit!.trim().isNotEmpty)
+              ? line.unit!.trim()
+              : mat.unit;
+      final usePack = mat.hasPackUnit &&
+          enteredUnit.toLowerCase() == mat.packUnit.toLowerCase();
+      final factor = usePack ? mat.unitsPerPack : 1.0;
+
+      final signedEnteredQty = type == StoreMovementType.stockIn
           ? line.qty.abs()
           : type == StoreMovementType.stockOut
               ? -line.qty.abs()
-              : line.qty; // adjustment already signed
-      deltaByMaterial[line.materialId] =
-          (deltaByMaterial[line.materialId] ?? 0) + delta;
-    }
+              : line.qty;
+      final baseDelta = signedEnteredQty * factor;
 
-    final voucherItems = <StoreVoucherItem>[];
-    for (final entry in deltaByMaterial.entries) {
-      final mat = materialById(entry.key);
-      if (mat == null) continue;
-      final after = mat.currentQty + entry.value;
-      if (type == StoreMovementType.stockOut && after < -0.001) {
-        return (
-          voucher: null,
-          error: s.storeNotEnoughStock(
-            mat.name,
-            '${formatQty(mat.currentQty)} ${mat.unit}',
-          ),
-        );
-      }
+      final key = '${mat.id}::${variant?.id ?? ''}';
+      deltaByKey[key] = (deltaByKey[key] ?? 0) + baseDelta;
+
       voucherItems.add(StoreVoucherItem(
         materialId: mat.id,
         materialName: mat.name,
+        variantId: variant?.id ?? '',
+        variantLabel: variant?.label ?? '',
         unit: mat.unit,
-        qtyDelta: entry.value,
+        enteredUnit: usePack ? mat.packUnit : mat.unit,
+        enteredQty: signedEnteredQty,
+        qtyDelta: baseDelta,
       ));
     }
 
     if (voucherItems.isEmpty) {
       return (voucher: null, error: s.storeAddOneLineError);
+    }
+
+    // Validate OUT totals against available base-unit stock
+    if (type == StoreMovementType.stockOut) {
+      for (final entry in deltaByKey.entries) {
+        final parts = entry.key.split('::');
+        final matId = parts[0];
+        final varId = parts.length > 1 ? parts[1] : '';
+        final mat = materialById(matId);
+        if (mat == null) continue;
+        final avail = mat.qtyFor(variantId: varId);
+        if (avail + entry.value < -0.001) {
+          final vLabel = varId.isNotEmpty
+              ? ' (${mat.variantById(varId)?.label ?? ''})'
+              : '';
+          return (
+            voucher: null,
+            error: s.storeNotEnoughStock(
+              '${mat.name}$vLabel',
+              mat.formatStock(avail),
+            ),
+          );
+        }
+      }
     }
 
     final draft = StoreVoucher(
@@ -1532,17 +1584,39 @@ class LedgerController extends ChangeNotifier {
       }
     }
 
-    // Apply stock deltas to materials
+    // Apply stock deltas (supporting both flat materials & variant materials)
+    final touchedMaterials = <String>{};
     for (final item in saved.items) {
       final idx = _storeMaterials.indexWhere((m) => m.id == item.materialId);
       if (idx == -1) continue;
-      final nextQty = (_storeMaterials[idx].currentQty + item.qtyDelta);
-      final updated = _storeMaterials[idx].copyWith(
-        currentQty: nextQty.abs() < 0.001 ? 0 : (nextQty < 0 ? 0 : nextQty),
-      );
-      _storeMaterials[idx] = updated;
-      if (isCloudSignedIn) {
-        await SupabaseService.updateStoreMaterial(updated);
+      final mat = _storeMaterials[idx];
+      if (mat.hasVariants && item.variantId.isNotEmpty) {
+        final updatedVariants = mat.variants.map((v) {
+          if (v.id != item.variantId) return v;
+          final next = v.currentQty + item.qtyDelta;
+          return v.copyWith(
+            currentQty: next.abs() < 0.001 ? 0 : (next < 0 ? 0 : next),
+          );
+        }).toList();
+        _storeMaterials[idx] = mat.copyWith(
+          variants: updatedVariants,
+          currentQty: updatedVariants.fold<double>(0, (s, v) => s + v.currentQty),
+        );
+      } else {
+        final next = mat.currentQty + item.qtyDelta;
+        _storeMaterials[idx] = mat.copyWith(
+          currentQty: next.abs() < 0.001 ? 0 : (next < 0 ? 0 : next),
+        );
+      }
+      touchedMaterials.add(mat.id);
+    }
+
+    if (isCloudSignedIn) {
+      for (final id in touchedMaterials) {
+        final mat = materialById(id);
+        if (mat != null) {
+          await SupabaseService.updateStoreMaterial(mat);
+        }
       }
     }
 
@@ -1552,7 +1626,7 @@ class LedgerController extends ChangeNotifier {
     return (voucher: saved, error: null);
   }
 
-  /// Reverses and deletes a store voucher, restoring every affected material's qty.
+  /// Reverses and deletes a store voucher, restoring every affected material/variant qty.
   Future<String?> deleteStoreVoucher(String voucherId) async {
     final idx = _storeVouchers.indexWhere((v) => v.id == voucherId);
     if (idx == -1) return null;
@@ -1566,16 +1640,36 @@ class LedgerController extends ChangeNotifier {
       }
     }
 
+    final touchedMaterials = <String>{};
     for (final item in voucher.items) {
       final mIdx = _storeMaterials.indexWhere((m) => m.id == item.materialId);
       if (mIdx == -1) continue;
-      final restoredQty = _storeMaterials[mIdx].currentQty - item.qtyDelta;
-      final updated = _storeMaterials[mIdx].copyWith(
-        currentQty: restoredQty < 0 ? 0 : restoredQty,
-      );
-      _storeMaterials[mIdx] = updated;
-      if (isCloudSignedIn) {
-        await SupabaseService.updateStoreMaterial(updated);
+      final mat = _storeMaterials[mIdx];
+      if (mat.hasVariants && item.variantId.isNotEmpty) {
+        final updatedVariants = mat.variants.map((v) {
+          if (v.id != item.variantId) return v;
+          final restored = v.currentQty - item.qtyDelta;
+          return v.copyWith(currentQty: restored < 0 ? 0 : restored);
+        }).toList();
+        _storeMaterials[mIdx] = mat.copyWith(
+          variants: updatedVariants,
+          currentQty: updatedVariants.fold<double>(0, (s, v) => s + v.currentQty),
+        );
+      } else {
+        final restoredQty = mat.currentQty - item.qtyDelta;
+        _storeMaterials[mIdx] = mat.copyWith(
+          currentQty: restoredQty < 0 ? 0 : restoredQty,
+        );
+      }
+      touchedMaterials.add(mat.id);
+    }
+
+    if (isCloudSignedIn) {
+      for (final id in touchedMaterials) {
+        final mat = materialById(id);
+        if (mat != null) {
+          await SupabaseService.updateStoreMaterial(mat);
+        }
       }
     }
 

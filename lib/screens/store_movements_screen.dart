@@ -232,7 +232,7 @@ class _StoreMovementsScreenState extends State<StoreMovementsScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                item.materialName,
+                                item.displayName,
                                 style: const TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
@@ -241,9 +241,9 @@ class _StoreMovementsScreenState extends State<StoreMovementsScreen> {
                               ),
                             ),
                             Text(
-                              '${item.qtyDelta >= 0 ? '+' : ''}${formatQty(item.qtyDelta)} ${item.unit}',
+                              item.formatMovementQty(),
                               style: AppTextStyles.money.copyWith(
-                                fontSize: 13.5,
+                                fontSize: 13,
                                 color: item.qtyDelta >= 0
                                     ? StoreColors.teal
                                     : StoreColors.ochre,
