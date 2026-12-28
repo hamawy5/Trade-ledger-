@@ -72,6 +72,7 @@ class AppStrings {
   String get statusOverdue => _t('Overdue', 'የዘገየ');
   String get statusSettled => _t('Settled', 'ተዘግቷል');
   String get statusActive => _t('Active', 'በመካሄድ ላይ');
+  String get advanceCredit => _t('Advance credit', 'ቅድመ ክፍያ');
   String daysOverdue(int days) => _t('${days}d overdue', '$days ቀን ዘግይቷል');
   String pendingAmount(String formatted) => _t('$formatted pending verify', '$formatted ማረጋገጫ ይጠብቃል');
   String get expectedAfterConfirm => _t('After confirmation', 'ከተረጋገጠ በኋላ');

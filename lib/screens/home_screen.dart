@@ -215,9 +215,13 @@ class HomeScreen extends StatelessWidget {
                 child: KpiMetricCard(
                   label: s.customersOweYou,
                   value: AppFormatters.etbCompact(controller.totalReceivable),
-                  subtitle: '${overdue.length} ${s.filterOverdue.toLowerCase()}',
+                  subtitle: controller.totalReceivable < -0.01
+                      ? s.advanceCredit
+                      : '${overdue.length} ${s.filterOverdue.toLowerCase()}',
                   icon: Icons.south_west_rounded,
-                  accent: AppColors.emerald,
+                  accent: controller.totalReceivable < -0.01
+                      ? AppColors.slateBlue
+                      : AppColors.emerald,
                   onTap: () => onNavigateLedger(0),
                 ),
               ),
@@ -679,11 +683,20 @@ class _RecentActivityRow extends StatelessWidget {
     final dateText = AppFormatters.dayMonth(p.date);
     final displaySubtitle =
         subtitle.isNotEmpty ? '$subtitle · $dateText' : dateText;
+    final isCashOut = p.type == PaymentType.traderToImporter;
+    final isCashIn = p.type == PaymentType.customerToTrader;
     final accent = p.verificationStatus == VerificationStatus.disputed
         ? AppColors.crimson
         : p.verificationStatus == VerificationStatus.pending
             ? AppColors.amber
-            : AppColors.emerald;
+            : isCashOut
+                ? AppColors.crimson
+                : AppColors.emerald;
+    final amountText = isCashOut
+        ? AppFormatters.etb(-p.amount)
+        : isCashIn
+            ? AppFormatters.etb(p.amount, showSign: true)
+            : AppFormatters.etb(p.amount);
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
@@ -697,7 +710,7 @@ class _RecentActivityRow extends StatelessWidget {
         child: Icon(
           p.type == PaymentType.directToImporter
               ? Icons.swap_horiz_rounded
-              : p.type == PaymentType.customerToTrader
+              : isCashIn
                   ? Icons.south_west_rounded
                   : Icons.north_east_rounded,
           size: 18,
@@ -721,7 +734,7 @@ class _RecentActivityRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            AppFormatters.etb(p.amount),
+            amountText,
             style: AppTextStyles.money.copyWith(fontSize: 13, color: accent),
           ),
           Text(

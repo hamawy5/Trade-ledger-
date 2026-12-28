@@ -162,6 +162,23 @@ class _ContactDetailScreenState extends State<ContactDetailScreen> {
                           ),
                         ),
                       )
+                    else if (balance.balance < -0.01)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.slateBlue,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          s.advanceCredit,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      )
                     else if (balance.isSettled)
                       Container(
                         padding: const EdgeInsets.symmetric(

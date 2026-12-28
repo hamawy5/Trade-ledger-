@@ -289,25 +289,32 @@ class _ContactLedgerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.read<LedgerController>().strings;
 
-    final statusWidget = balance.isSettled
+    final statusWidget = balance.balance < -0.01
         ? StatusBadge(
-            label: s.statusSettled,
-            color: AppColors.emerald,
-            background: AppColors.emeraldSoft,
-            icon: Icons.check_circle_outline_rounded,
+            label: s.advanceCredit,
+            color: AppColors.slateBlue,
+            background: AppColors.navySoft,
+            icon: Icons.savings_outlined,
           )
-        : balance.isOverdue
+        : balance.isSettled
             ? StatusBadge(
-                label: s.daysOverdue(balance.maxDaysOverdue),
-                color: AppColors.crimson,
-                background: AppColors.crimsonSoft,
-                icon: Icons.warning_amber_rounded,
+                label: s.statusSettled,
+                color: AppColors.emerald,
+                background: AppColors.emeraldSoft,
+                icon: Icons.check_circle_outline_rounded,
               )
-            : StatusBadge(
-                label: s.statusActive,
-                color: AppColors.navy,
-                background: AppColors.navySoft,
-              );
+            : balance.isOverdue
+                ? StatusBadge(
+                    label: s.daysOverdue(balance.maxDaysOverdue),
+                    color: AppColors.crimson,
+                    background: AppColors.crimsonSoft,
+                    icon: Icons.warning_amber_rounded,
+                  )
+                : StatusBadge(
+                    label: s.statusActive,
+                    color: AppColors.navy,
+                    background: AppColors.navySoft,
+                  );
 
     return InkWell(
       onTap: () => Navigator.of(context).push(
