@@ -708,5 +708,87 @@ void main() {
         '+1 carton (+350 pcs)',
       );
     });
+
+    test(
+        'Phase 2.4: per-variant pack sizes (500 vs 350 pcs/carton), JSON round-trip, and Amharic wording',
+        () async {
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      final connectors = await controller.addStoreMaterial(
+        name: 'Wire Connector',
+        category: 'Electrical',
+        unit: 'pcs',
+        packUnit: 'carton',
+        unitsPerPack: 500,
+        variants: const [
+          StoreVariant(
+            id: 'v_500',
+            label: '500/ctn',
+            currentQty: 0,
+            lowStockThreshold: 500,
+            unitsPerPack: 500,
+          ),
+          StoreVariant(
+            id: 'v_350',
+            label: '350/ctn',
+            currentQty: 0,
+            lowStockThreshold: 350,
+            unitsPerPack: 350,
+          ),
+        ],
+      );
+
+      expect(connectors.hasCustomVariantPackSizes, isTrue);
+
+      // Entering 1 carton into each variant uses EACH variant's own pack size automatically!
+      final inRes = await controller.createStoreVoucher(
+        type: StoreMovementType.stockIn,
+        partyLabel: 'Supplier A',
+        lines: [
+          (
+            materialId: connectors.id,
+            variantId: 'v_500',
+            qty: 1,
+            unit: 'carton',
+            factorOverride: null,
+          ),
+          (
+            materialId: connectors.id,
+            variantId: 'v_350',
+            qty: 1,
+            unit: 'carton',
+            factorOverride: null,
+          ),
+        ],
+      );
+      expect(inRes.error, isNull);
+      final updated = controller.materialById(connectors.id)!;
+      final v500 = updated.variantById('v_500')!;
+      final v350 = updated.variantById('v_350')!;
+      expect(v500.currentQty, 500);
+      expect(v350.currentQty, 350);
+      expect(updated.formatStock(v500.currentQty, variant: v500), '1 carton');
+      expect(updated.formatStock(v350.currentQty, variant: v350), '1 carton');
+      expect(
+        updated.formatConversionLine(v350.currentQty, variant: v350),
+        '1 carton = 350 pcs',
+      );
+      expect(
+        updated.bestDisplayUnit(v350.currentQty, variant: v350),
+        (qty: 1.0, unit: 'carton'),
+      );
+      expect(inRes.voucher!.items[0].formatMovementQty(), '+1 carton (+500 pcs)');
+      expect(inRes.voucher!.items[1].formatMovementQty(), '+1 carton (+350 pcs)');
+
+      // JSON round-trip preserves custom per-variant unitsPerPack
+      final restored = StoreMaterial.fromJson(updated.toJson());
+      expect(restored.variantById('v_350')!.unitsPerPack, 350);
+      expect(restored.variantById('v_500')!.unitsPerPack, 500);
+
+      // Amharic wording check
+      await controller.toggleLanguage();
+      expect(controller.strings.storePackOverrideToggle, 'የተለየ የእሽግ መጠን?');
+    });
   });
 }

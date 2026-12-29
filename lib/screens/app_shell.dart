@@ -38,8 +38,8 @@ class _AppShellState extends State<AppShell> {
   void _slideToPage(int page) {
     _pageCtrl.animateToPage(
       page,
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 460),
+      curve: Curves.easeOutQuart,
     );
   }
 
@@ -220,13 +220,100 @@ class _AppShellState extends State<AppShell> {
       ),
     );
 
-    return PageView(
-      controller: _pageCtrl,
-      physics: const ClampingScrollPhysics(),
-      children: [
-        ledgerScaffold,
-        StoreShell(onSwitchToLedger: () => _slideToPage(0)),
-      ],
+    return AnimatedBuilder(
+      animation: _pageCtrl,
+      builder: (context, _) {
+        final double page =
+            (_pageCtrl.hasClients && _pageCtrl.position.haveDimensions)
+                ? (_pageCtrl.page ?? _pageCtrl.initialPage.toDouble())
+                : _pageCtrl.initialPage.toDouble();
+        final double t = page.clamp(0.0, 1.0);
+        final backdrop = Color.lerp(
+              const Color(0xFF0F223A), // deep navy slate
+              const Color(0xFF082E29), // deep forest teal
+              t,
+            ) ??
+            const Color(0xFF0F223A);
+
+        return ColoredBox(
+          color: backdrop,
+          child: PageView(
+            controller: _pageCtrl,
+            physics: const ClampingScrollPhysics(),
+            children: [
+              _EnvironmentTransitionCard(
+                controller: _pageCtrl,
+                index: 0,
+                child: ledgerScaffold,
+              ),
+              _EnvironmentTransitionCard(
+                controller: _pageCtrl,
+                index: 1,
+                child: StoreShell(onSwitchToLedger: () => _slideToPage(0)),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EnvironmentTransitionCard extends StatelessWidget {
+  const _EnvironmentTransitionCard({
+    required this.controller,
+    required this.index,
+    required this.child,
+  });
+
+  final PageController controller;
+  final int index;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final double page =
+        (controller.hasClients && controller.position.haveDimensions)
+            ? (controller.page ?? controller.initialPage.toDouble())
+            : controller.initialPage.toDouble();
+    final double delta = (page - index).clamp(-1.0, 1.0);
+    final double abs = delta.abs();
+
+    // Zero overhead when resting completely on a page.
+    if (abs < 0.002) {
+      return child;
+    }
+
+    final double eased = Curves.easeOut.transform(abs);
+    final double scale = 1.0 - (0.09 * eased);
+    final double opacity = (1.0 - (0.72 * eased)).clamp(0.28, 1.0);
+    final double radius = 28.0 * eased;
+    final double parallaxX = delta * 24.0;
+
+    return Transform.translate(
+      offset: Offset(parallaxX, 0),
+      child: Transform.scale(
+        scale: scale,
+        child: Opacity(
+          opacity: opacity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha((72 * eased).round()),
+                  blurRadius: 28 * eased,
+                  offset: Offset(0, 10 * eased),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: child,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

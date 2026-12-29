@@ -28,21 +28,32 @@ class _VariantDraft {
     String threshold = '5',
     this.qtyUnit,
     this.thresholdUnit,
+    this.useCustomPackSize = false,
+    String packSize = '',
   })  : labelCtrl = TextEditingController(text: label),
         qtyCtrl = TextEditingController(text: qty),
-        thresholdCtrl = TextEditingController(text: threshold);
+        thresholdCtrl = TextEditingController(text: threshold),
+        packSizeCtrl = TextEditingController(text: packSize);
 
   final String id;
   final TextEditingController labelCtrl;
   final TextEditingController qtyCtrl;
   final TextEditingController thresholdCtrl;
+  final TextEditingController packSizeCtrl;
   String? qtyUnit;
   String? thresholdUnit;
+  bool useCustomPackSize;
+
+  double? get parsedCustomPack {
+    final val = double.tryParse(packSizeCtrl.text.replaceAll(',', '').trim());
+    return (val != null && val > 1) ? val : null;
+  }
 
   void dispose() {
     labelCtrl.dispose();
     qtyCtrl.dispose();
     thresholdCtrl.dispose();
+    packSizeCtrl.dispose();
   }
 }
 
@@ -150,8 +161,8 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
     if (e != null && e.variants.isNotEmpty) {
       _useVariants = true;
       for (final v in e.variants) {
-        final vQtyBest = e.bestDisplayUnit(v.currentQty);
-        final vAlertBest = e.bestDisplayUnit(v.lowStockThreshold);
+        final vQtyBest = e.bestDisplayUnit(v.currentQty, variant: v);
+        final vAlertBest = e.bestDisplayUnit(v.lowStockThreshold, variant: v);
         _variants.add(_VariantDraft(
           id: v.id,
           label: v.label,
@@ -159,6 +170,8 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
           threshold: formatQty(vAlertBest.qty),
           qtyUnit: vQtyBest.unit,
           thresholdUnit: vAlertBest.unit,
+          useCustomPackSize: v.hasCustomPackSize,
+          packSize: v.hasCustomPackSize ? formatQty(v.unitsPerPack!) : '',
         ));
       }
     }
@@ -201,11 +214,15 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
     return _parsedUnitsPerInner;
   }
 
-  double _factorForDraftUnit(String? u) {
+  double _factorForDraftUnit(String? u, {_VariantDraft? variant}) {
     if (!_multiUnitMode || u == null) return 1;
     final norm = u.trim().toLowerCase();
-    if (norm == _cleanOuter.toLowerCase() && _computedUnitsPerPack > 1) {
-      return _computedUnitsPerPack;
+    final variantPack = (variant != null && variant.useCustomPackSize)
+        ? variant.parsedCustomPack
+        : null;
+    final effPack = variantPack ?? _computedUnitsPerPack;
+    if (norm == _cleanOuter.toLowerCase() && effPack > 1) {
+      return effPack;
     }
     if (_hasMidLevel &&
         norm == _cleanMid.toLowerCase() &&
@@ -288,19 +305,24 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                     v.qtyCtrl.text.replaceAll(',', '').trim(),
                   ) ??
                   0;
-              final qtyInBase = rawQ * _factorForDraftUnit(v.qtyUnit);
+              final qtyInBase = rawQ * _factorForDraftUnit(v.qtyUnit, variant: v);
               final parsedVarThresh = double.tryParse(
                 v.thresholdCtrl.text.replaceAll(',', '').trim(),
               );
               final threshInBase = parsedVarThresh != null
                   ? parsedVarThresh *
-                      _factorForDraftUnit(v.thresholdUnit ?? baseUnit)
+                      _factorForDraftUnit(
+                        v.thresholdUnit ?? baseUnit,
+                        variant: v,
+                      )
                   : thresholdInBase;
               return StoreVariant(
                 id: v.id,
                 label: v.labelCtrl.text.trim(),
                 currentQty: qtyInBase,
                 lowStockThreshold: threshInBase < 0 ? 0 : threshInBase,
+                unitsPerPack:
+                    (_multiUnitMode && v.useCustomPackSize) ? v.parsedCustomPack : null,
               );
             })
             .toList()
@@ -535,7 +557,11 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                             v.qtyCtrl.text.replaceAll(',', '').trim(),
                           ) ??
                           0;
-                      final vBaseQty = vRawQty * _factorForDraftUnit(vUnit);
+                      final vBaseQty =
+                          vRawQty * _factorForDraftUnit(vUnit, variant: v);
+                      final parentDefaultFormula = _hasMidLevel
+                          ? '1 $_cleanOuter = ${_parsedMidsPerPack > 0 ? formatQty(_parsedMidsPerPack) : "?"} $_cleanMid = ${_computedUnitsPerPack > 0 ? formatQty(_computedUnitsPerPack) : "?"} $_cleanBase'
+                          : '1 $_cleanOuter = ${_computedUnitsPerPack > 0 ? formatQty(_computedUnitsPerPack) : "?"} $_cleanBase';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
@@ -597,6 +623,132 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                                 isDense: true,
                               ),
                             ),
+                            if (_multiUnitMode) ...[
+                              const SizedBox(height: 8),
+                              if (!v.useCustomPackSize)
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => setState(() {
+                                    v.useCustomPackSize = true;
+                                    if (v.packSizeCtrl.text.trim().isEmpty &&
+                                        _computedUnitsPerPack > 1) {
+                                      v.packSizeCtrl.text =
+                                          formatQty(_computedUnitsPerPack);
+                                    }
+                                  }),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 3,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Padding(
+                                          padding: EdgeInsets.only(top: 1),
+                                          child: Icon(
+                                            Icons.inventory_outlined,
+                                            size: 14,
+                                            color: StoreColors.teal,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                s.storeVariantCustomPack,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: StoreColors.teal,
+                                                ),
+                                              ),
+                                              Text(
+                                                s.storeVariantPackDefault(
+                                                  parentDefaultFormula,
+                                                ),
+                                                style: const TextStyle(
+                                                  fontSize: 10.5,
+                                                  color: StoreColors.inkMuted,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              else
+                                Container(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                                  decoration: BoxDecoration(
+                                    color: StoreColors.ochreSoft.withAlpha(140),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: StoreColors.ochre.withAlpha(90),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: v.packSizeCtrl,
+                                          onChanged: (_) => setState(() {}),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                          decoration: InputDecoration(
+                                            labelText: s.storeVariantPackLabel(
+                                              _cleanBase,
+                                              _cleanOuter,
+                                            ),
+                                            hintText: _computedUnitsPerPack > 1
+                                                ? formatQty(
+                                                    _computedUnitsPerPack,
+                                                  )
+                                                : '350',
+                                            suffixText: _cleanBase,
+                                            isDense: true,
+                                            filled: true,
+                                            fillColor: Colors.white,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 10,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: StoreColors.ochre,
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                        onPressed: () => setState(() {
+                                          v.useCustomPackSize = false;
+                                          v.packSizeCtrl.clear();
+                                        }),
+                                        child: Text(s.storeResetDefault),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
                             const SizedBox(height: 10),
                             Row(
                               children: [
@@ -682,8 +834,8 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                                         .trim(),
                                   ) ??
                                   0;
-                              final vBaseAlert =
-                                  vRawAlert * _factorForDraftUnit(vAlertUnit);
+                              final vBaseAlert = vRawAlert *
+                                  _factorForDraftUnit(vAlertUnit, variant: v);
 
                               return Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,

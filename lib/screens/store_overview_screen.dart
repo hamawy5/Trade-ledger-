@@ -7,6 +7,7 @@ import '../models/store_models.dart';
 import '../state/ledger_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/store_material_sheet.dart';
+import '../widgets/store_voucher_detail_sheet.dart';
 import '../widgets/store_voucher_sheet.dart';
 
 class StoreOverviewScreen extends StatelessWidget {
@@ -293,10 +294,11 @@ class StoreOverviewScreen extends StatelessWidget {
                           : StoreColors.ochreSoft;
                       final title =
                           v != null ? '${mat.name} · ${v.label}' : mat.name;
-                      final conv = mat.formatConversionLine(alert.qty);
+                      final conv =
+                          mat.formatConversionLine(alert.qty, variant: v);
                       final subtitle = conv.isNotEmpty
-                          ? '${mat.formatStock(alert.qty)} ($conv) · ${alert.isFinished ? s.storeFinished : s.storeLowStock}'
-                          : '${mat.formatStock(alert.qty)} ${s.storeLeftSuffix} · ${alert.isFinished ? s.storeFinished : s.storeLowStock}';
+                          ? '${mat.formatStock(alert.qty, variant: v)} ($conv) · ${alert.isFinished ? s.storeFinished : s.storeLowStock}'
+                          : '${mat.formatStock(alert.qty, variant: v)} ${s.storeLeftSuffix} · ${alert.isFinished ? s.storeFinished : s.storeLowStock}';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
@@ -491,69 +493,84 @@ class StoreOverviewScreen extends StatelessWidget {
                         ? StoreColors.ochreSoft
                         : StoreColors.surfaceMuted;
 
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
                     color: StoreColors.surface,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: StoreColors.border),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => showStoreVoucherDetailSheet(context, v),
+                      child: Container(
+                        padding: const EdgeInsets.all(13),
                         decoration: BoxDecoration(
-                          color: bg,
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: StoreColors.border),
                         ),
-                        child: Icon(
-                          isIn
-                              ? Icons.south_west_rounded
-                              : isOut
-                                  ? Icons.north_east_rounded
-                                  : Icons.tune_rounded,
-                          color: color,
-                          size: 19,
-                        ),
-                      ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Row(
                           children: [
-                            Text(
-                              '${v.voucherNo} · ${s.storeItemsCount(v.itemCount)}',
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: StoreColors.ink,
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: bg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                isIn
+                                    ? Icons.south_west_rounded
+                                    : isOut
+                                        ? Icons.north_east_rounded
+                                        : Icons.tune_rounded,
+                                color: color,
+                                size: 19,
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${v.voucherNo} · ${s.storeItemsCount(v.itemCount)}',
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: StoreColors.ink,
+                                    ),
+                                  ),
+                                  Text(
+                                    [
+                                      if (v.partyLabel.isNotEmpty) v.partyLabel,
+                                      AppFormatters.dayMonth(v.date),
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: StoreColors.inkMuted,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                             Text(
-                              [
-                                if (v.partyLabel.isNotEmpty) v.partyLabel,
-                                AppFormatters.dayMonth(v.date),
-                              ].join(' · '),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: StoreColors.inkMuted,
+                              '${isIn ? '+' : isOut ? '−' : ''}${formatQty(v.totalAbsQty)}',
+                              style: AppTextStyles.money.copyWith(
+                                fontSize: 15,
+                                color: color,
                               ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: StoreColors.inkMuted,
                             ),
                           ],
                         ),
                       ),
-                      Text(
-                        '${isIn ? '+' : isOut ? '−' : ''}${formatQty(v.totalAbsQty)}',
-                        style: AppTextStyles.money.copyWith(
-                          fontSize: 15,
-                          color: color,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 );
               }),

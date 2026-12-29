@@ -7,6 +7,7 @@ import '../models/store_models.dart';
 import '../state/ledger_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/store_material_sheet.dart';
+import '../widgets/store_voucher_detail_sheet.dart';
 import '../widgets/store_voucher_sheet.dart';
 
 class StoreMaterialsScreen extends StatefulWidget {
@@ -191,6 +192,7 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                   return ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
+                    onTap: () => showStoreVoucherDetailSheet(context, v),
                     leading: Icon(
                       positive
                           ? Icons.south_west_rounded
@@ -649,30 +651,30 @@ class _MaterialCardState extends State<_MaterialCard> {
                 ),
                 child: Column(
                   children: [
-                    if (mat.hasMultiUnit)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.layers_outlined,
-                              size: 14,
-                              color: StoreColors.teal,
-                            ),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                mat.conversionFormula,
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: StoreColors.tealDark,
+                      if (mat.hasMultiUnit && !mat.hasCustomVariantPackSizes)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.layers_outlined,
+                                size: 14,
+                                color: StoreColors.teal,
+                              ),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  mat.conversionFormula,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: StoreColors.tealDark,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
                     for (var idx = 0; idx < mat.variants.length; idx++) ...[
                       if (idx > 0)
                         const Divider(height: 10, color: StoreColors.border),
@@ -769,7 +771,10 @@ class _VariantRow extends StatelessWidget {
         : variant.isLowStock
             ? s.storeLowStock
             : s.storeInStock;
-    final convLine = material.formatConversionLine(variant.currentQty);
+    final convLine =
+        material.formatConversionLine(variant.currentQty, variant: variant);
+    final showCustomFormula =
+        material.hasCustomVariantPackSizes && material.hasMultiUnit;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -798,7 +803,23 @@ class _VariantRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                StatusBadge(label: vLabel, color: vAccent, background: vBg),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusBadge(label: vLabel, color: vAccent, background: vBg),
+                    if (showCustomFormula)
+                      Text(
+                        material.conversionFormulaFor(variant: variant),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: StoreColors.inkMuted,
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -806,7 +827,7 @@ class _VariantRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                material.formatStock(variant.currentQty),
+                material.formatStock(variant.currentQty, variant: variant),
                 style: AppTextStyles.money.copyWith(
                   fontSize: 13.5,
                   color: vAccent,

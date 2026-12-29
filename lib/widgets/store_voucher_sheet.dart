@@ -461,11 +461,21 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
             ...List.generate(_lines.length, (i) {
               final line = _lines[i];
               final mat = controller.materialById(line.materialId);
-              final unitOptions = mat?.availableUnits ?? const <StoreUnitOption>[];
+              final selectedVariant = (mat != null && mat.hasVariants)
+                  ? (mat.variantById(line.variantId) ?? mat.variants.first)
+                  : null;
+              final unitOptions = mat?.availableUnitsFor(
+                    variant: selectedVariant,
+                  ) ??
+                  const <StoreUnitOption>[];
               final resolvedUnit = mat != null
                   ? mat.resolveUnitName(line.selectedUnit)
                   : '';
-              final defaultFactor = mat?.factorForUnit(resolvedUnit) ?? 1.0;
+              final defaultFactor = mat?.factorForUnit(
+                    resolvedUnit,
+                    variant: selectedVariant,
+                  ) ??
+                  1.0;
               final canOverridePack = mat != null &&
                   unitOptions.length > 1 &&
                   resolvedUnit.toLowerCase() != mat.unit.toLowerCase();
@@ -489,7 +499,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                           : rawQty) *
                   effectiveFactor;
 
-              final currentBaseQty = mat?.qtyFor(variantId: line.variantId);
+              final currentBaseQty = mat?.qtyFor(variantId: selectedVariant?.id);
               final afterQty =
                   currentBaseQty != null ? currentBaseQty + baseDelta : null;
               final overStock = _type == StoreMovementType.stockOut &&
@@ -641,7 +651,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                                   ),
                                 ),
                                 Text(
-                                  mat.formatStock(v.currentQty),
+                                  mat.formatStock(v.currentQty, variant: v),
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
@@ -655,7 +665,11 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                             ),
                           );
                         }).toList(),
-                        onChanged: (v) => setState(() => line.variantId = v),
+                        onChanged: (v) => setState(() {
+                          line.variantId = v;
+                          line.overridePackSize = false;
+                          line.customFactorCtrl.clear();
+                        }),
                       ),
                     ],
                     const SizedBox(height: 10),
@@ -695,7 +709,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                             flex: 3,
                             child: DropdownButtonFormField<String>(
                               key: ValueKey(
-                                'unit_${i}_${mat?.id}_$resolvedUnit',
+                                'unit_${i}_${mat?.id}_${selectedVariant?.id}_$resolvedUnit',
                               ),
                               initialValue: resolvedUnit,
                               isExpanded: true,
@@ -877,7 +891,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '${mat.formatStock(currentBaseQty)}  →  ${mat.formatStock(afterQty)}'
+                                    '${mat.formatStock(currentBaseQty, variant: selectedVariant)}  →  ${mat.formatStock(afterQty, variant: selectedVariant)}'
                                     '${mat.hasMultiUnit && rawQty.abs() > 0.001 ? "  (= ${formatQty(afterQty)} ${mat.unit})" : ""}',
                                     style: TextStyle(
                                       fontSize: 12,

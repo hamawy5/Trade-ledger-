@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../models/store_models.dart';
 import '../state/ledger_controller.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/store_voucher_detail_sheet.dart';
 
 class StoreMovementsScreen extends StatefulWidget {
   const StoreMovementsScreen({super.key, required this.onSwitchToLedger});
@@ -175,96 +176,124 @@ class _StoreMovementsScreenState extends State<StoreMovementsScreen> {
                       ? StoreColors.ochreSoft
                       : StoreColors.surfaceMuted;
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
                   color: StoreColors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: StoreColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        StatusBadge(
-                          label:
-                              '${v.voucherNo} · ${s.storeMovementTypeLabel(v.type.name)}',
-                          color: color,
-                          background: bg,
-                          icon: isIn
-                              ? Icons.south_west_rounded
-                              : isOut
-                                  ? Icons.north_east_rounded
-                                  : Icons.tune_rounded,
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          tooltip: s.delete,
-                          visualDensity: VisualDensity.compact,
-                          color: StoreColors.inkMuted,
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                          ),
-                          onPressed: () => _confirmDeleteVoucher(v),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if (v.partyLabel.isNotEmpty) v.partyLabel,
-                        AppFormatters.dateTime(v.date),
-                      ].join(' · '),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: StoreColors.inkMuted,
-                        fontWeight: FontWeight.w600,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => showStoreVoucherDetailSheet(context, v),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: StoreColors.border),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    ...v.items.map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                item.displayName,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: StoreColors.ink,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              StatusBadge(
+                                label:
+                                    '${v.voucherNo} · ${s.storeMovementTypeLabel(v.type.name)}',
+                                color: color,
+                                background: bg,
+                                icon: isIn
+                                    ? Icons.south_west_rounded
+                                    : isOut
+                                        ? Icons.north_east_rounded
+                                        : Icons.tune_rounded,
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                tooltip: s.delete,
+                                visualDensity: VisualDensity.compact,
+                                color: StoreColors.inkMuted,
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 18,
                                 ),
+                                onPressed: () => _confirmDeleteVoucher(v),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (v.partyLabel.isNotEmpty) v.partyLabel,
+                              AppFormatters.dateTime(v.date),
+                            ].join(' · '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: StoreColors.inkMuted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          ...v.items.map(
+                            (item) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      item.displayName,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: StoreColors.ink,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    item.formatMovementQty(),
+                                    style: AppTextStyles.money.copyWith(
+                                      fontSize: 13,
+                                      color: item.qtyDelta >= 0
+                                          ? StoreColors.teal
+                                          : StoreColors.ochre,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
+                          ),
+                          if (v.note.isNotEmpty) ...[
+                            const SizedBox(height: 6),
                             Text(
-                              item.formatMovementQty(),
-                              style: AppTextStyles.money.copyWith(
-                                fontSize: 13,
-                                color: item.qtyDelta >= 0
-                                    ? StoreColors.teal
-                                    : StoreColors.ochre,
+                              v.note,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: StoreColors.inkMuted,
+                                fontStyle: FontStyle.italic,
                               ),
                             ),
                           ],
-                        ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text(
+                                s.storeTapForDetails,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: StoreColors.teal,
+                                ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 15,
+                                color: StoreColors.teal,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    if (v.note.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        v.note,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: StoreColors.inkMuted,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               );
             }),

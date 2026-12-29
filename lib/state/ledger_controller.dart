@@ -1515,7 +1515,7 @@ class LedgerController extends ChangeNotifier {
           ? (mat.variantById(line.variantId) ?? mat.variants.first)
           : null;
       final resolvedUnit = mat.resolveUnitName(line.unit);
-      final defaultFactor = mat.factorForUnit(resolvedUnit);
+      final defaultFactor = mat.factorForUnit(resolvedUnit, variant: variant);
       final factor = (resolvedUnit.toLowerCase() != mat.unit.toLowerCase() &&
               line.factorOverride != null &&
               line.factorOverride! > 0)
@@ -1565,7 +1565,7 @@ class LedgerController extends ChangeNotifier {
             voucher: null,
             error: s.storeNotEnoughStock(
               '${mat.name}$vLabel',
-              mat.formatStock(avail),
+              mat.formatStock(avail, variantId: varId),
             ),
           );
         }

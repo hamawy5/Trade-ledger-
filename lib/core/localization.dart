@@ -564,8 +564,25 @@ class AppStrings {
   String storeAlertPreview(String text) =>
       _t('Low stock alert at $text', 'ማስጠንቀቂያ: $text ሲቀር');
   String get storePackOverrideToggle =>
-      _t('Different pack size?', 'የተለየ የካርቶን መጠን?');
+      _t('Different pack size?', 'የተለየ የእሽግ መጠን?');
   String storePackSizeThisVoucher(String base, String pack) =>
       _t('Actual $base per 1 $pack (this batch)', 'በዚህ ጭነት በ1 $pack ውስጥ ያለ $base');
   String get storeResetDefault => _t('Default', 'መደበኛ');
+
+  // Phase 2.4 — Per-variant pack sizes & Voucher Detail sheet
+  String get storeVariantCustomPack =>
+      _t('Custom pack size for this variant', 'ለዚህ አይነት የተለየ የእሽግ መጠን');
+  String storeVariantPackDefault(String formula) =>
+      _t('Default: $formula', 'መደበኛ: $formula');
+  String storeVariantPackLabel(String base, String pack) =>
+      _t('$base in 1 $pack', 'በ1 $pack ውስጥ ስንት $base');
+  String get storeVoucherDetails => _t('Voucher Details', 'የደረሰኝ ዝርዝር');
+  String get storeVoucherDate => _t('Date & Time', 'ቀን እና ሰዓት');
+  String get storeVoucherParty => _t('From / To', 'ከ / ወደ');
+  String get storeVoucherLineItems => _t('Materials', 'እቃዎች');
+  String get storeVoucherSummary => _t('Summary', 'ማጠቃለያ');
+  String get storeVoucherReverseDelete =>
+      _t('Reverse & Delete Voucher', 'ደረሰኙን ሰርዝና ብዛት መልስ');
+  String get storeTapForDetails => _t('Tap for details', 'ዝርዝር ለማየት ይንኩ');
+  String get storeVoucherTotalMoved => _t('Total Base Units', 'ጠቅላላ መጠን');
 }
