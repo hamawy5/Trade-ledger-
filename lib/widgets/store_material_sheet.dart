@@ -27,6 +27,7 @@ class _VariantDraft {
     String qty = '',
     String threshold = '5',
     this.qtyUnit,
+    this.thresholdUnit,
   })  : labelCtrl = TextEditingController(text: label),
         qtyCtrl = TextEditingController(text: qty),
         thresholdCtrl = TextEditingController(text: threshold);
@@ -36,6 +37,7 @@ class _VariantDraft {
   final TextEditingController qtyCtrl;
   final TextEditingController thresholdCtrl;
   String? qtyUnit;
+  String? thresholdUnit;
 
   void dispose() {
     labelCtrl.dispose();
@@ -72,6 +74,7 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
   bool _useVariants = false;
   bool _saving = false;
   String? _openingUnit;
+  String? _thresholdUnit;
   String? _inlineError;
 
   static const _singleUnits = [
@@ -128,24 +131,34 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
       _unitsPerInnerCtrl = TextEditingController(text: '');
     }
 
-    _openingQtyCtrl = TextEditingController(
-      text: e != null ? formatQty(e.currentQty) : '',
-    );
-    _thresholdCtrl = TextEditingController(
-      text: formatQty(e?.lowStockThreshold ?? 5),
-    );
+    if (e != null) {
+      final qtyBest = e.bestDisplayUnit(e.currentQty);
+      _openingQtyCtrl = TextEditingController(text: formatQty(qtyBest.qty));
+      _openingUnit = qtyBest.unit;
+
+      final alertBest = e.bestDisplayUnit(e.lowStockThreshold);
+      _thresholdCtrl = TextEditingController(text: formatQty(alertBest.qty));
+      _thresholdUnit = alertBest.unit;
+    } else {
+      _openingQtyCtrl = TextEditingController(text: '');
+      _thresholdCtrl = TextEditingController(text: '5');
+      _openingUnit = _multiUnitMode ? _packUnitCtrl.text : _baseUnitCtrl.text;
+      _thresholdUnit = _baseUnitCtrl.text;
+    }
     _noteCtrl = TextEditingController(text: e?.notes ?? '');
-    _openingUnit = _multiUnitMode ? _packUnitCtrl.text : _baseUnitCtrl.text;
 
     if (e != null && e.variants.isNotEmpty) {
       _useVariants = true;
       for (final v in e.variants) {
+        final vQtyBest = e.bestDisplayUnit(v.currentQty);
+        final vAlertBest = e.bestDisplayUnit(v.lowStockThreshold);
         _variants.add(_VariantDraft(
           id: v.id,
           label: v.label,
-          qty: formatQty(v.currentQty),
-          threshold: formatQty(v.lowStockThreshold),
-          qtyUnit: _baseUnitCtrl.text,
+          qty: formatQty(vQtyBest.qty),
+          threshold: formatQty(vAlertBest.qty),
+          qtyUnit: vQtyBest.unit,
+          thresholdUnit: vAlertBest.unit,
         ));
       }
     }
@@ -220,11 +233,11 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
 
   void _addVariantRow() {
     setState(() {
+      final base = _cleanBase;
       _variants.add(_VariantDraft(
         id: 'var_${DateTime.now().microsecondsSinceEpoch}_${_variants.length}',
-        qtyUnit: _baseUnitCtrl.text.trim().isEmpty
-            ? 'pcs'
-            : _baseUnitCtrl.text.trim(),
+        qtyUnit: _multiUnitMode ? _cleanOuter : base,
+        thresholdUnit: _multiUnitMode ? _cleanOuter : base,
       ));
     });
   }
@@ -254,11 +267,14 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
     final baseUnit = _cleanBase;
     final packUnit = _multiUnitMode ? _cleanOuter : '';
     final midUnit = _multiUnitMode && _hasMidLevel ? _cleanMid : '';
-    final unitsPerMid = _multiUnitMode && _hasMidLevel ? _parsedUnitsPerInner : 1.0;
+    final unitsPerMid =
+        _multiUnitMode && _hasMidLevel ? _parsedUnitsPerInner : 1.0;
     final unitsPerPack = _multiUnitMode ? _computedUnitsPerPack : 1.0;
 
     final rawThreshold =
         double.tryParse(_thresholdCtrl.text.replaceAll(',', '').trim()) ?? 5;
+    final thresholdInBase =
+        rawThreshold * _factorForDraftUnit(_thresholdUnit ?? baseUnit);
     final openingRaw =
         double.tryParse(_openingQtyCtrl.text.replaceAll(',', '').trim()) ?? 0;
     final openingInBase =
@@ -273,15 +289,18 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                   ) ??
                   0;
               final qtyInBase = rawQ * _factorForDraftUnit(v.qtyUnit);
-              final thresh = double.tryParse(
-                    v.thresholdCtrl.text.replaceAll(',', '').trim(),
-                  ) ??
-                  rawThreshold;
+              final parsedVarThresh = double.tryParse(
+                v.thresholdCtrl.text.replaceAll(',', '').trim(),
+              );
+              final threshInBase = parsedVarThresh != null
+                  ? parsedVarThresh *
+                      _factorForDraftUnit(v.thresholdUnit ?? baseUnit)
+                  : thresholdInBase;
               return StoreVariant(
                 id: v.id,
                 label: v.labelCtrl.text.trim(),
                 currentQty: qtyInBase,
-                lowStockThreshold: thresh < 0 ? 0 : thresh,
+                lowStockThreshold: threshInBase < 0 ? 0 : threshInBase,
               );
             })
             .toList()
@@ -299,7 +318,7 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
         packUnit: packUnit,
         unitsPerPack: unitsPerPack,
         openingQty: openingInBase,
-        lowStockThreshold: rawThreshold,
+        lowStockThreshold: thresholdInBase < 0 ? 0 : thresholdInBase,
         variants: parsedVariants,
         notes: _noteCtrl.text,
       );
@@ -314,7 +333,7 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
         unitsPerMid: unitsPerMid,
         packUnit: packUnit,
         unitsPerPack: unitsPerPack,
-        lowStockThreshold: rawThreshold < 0 ? 0 : rawThreshold,
+        lowStockThreshold: thresholdInBase < 0 ? 0 : thresholdInBase,
         currentQty: parsedVariants.isNotEmpty
             ? totalFromVariants
             : widget.existing!.currentQty,
@@ -601,6 +620,9 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                                   SizedBox(
                                     width: 112,
                                     child: DropdownButtonFormField<String>(
+                                      key: ValueKey(
+                                        'v_qty_${v.id}_${choices.join('|')}_$vUnit',
+                                      ),
                                       initialValue: vUnit,
                                       isExpanded: true,
                                       decoration: InputDecoration(
@@ -649,22 +671,112 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                                 ),
                               ),
                             const SizedBox(height: 10),
-                            TextField(
-                              controller: v.thresholdCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
-                              ),
-                              decoration: InputDecoration(
-                                labelText:
-                                    '${s.storeThresholdLabel} ($_cleanBase)',
-                                isDense: true,
-                                prefixIcon: const Icon(
-                                  Icons.notifications_active_outlined,
-                                  size: 17,
-                                ),
-                              ),
-                            ),
+                            Builder(builder: (_) {
+                              final vAlertUnit =
+                                  choices.contains(v.thresholdUnit)
+                                      ? v.thresholdUnit!
+                                      : _cleanBase;
+                              final vRawAlert = double.tryParse(
+                                    v.thresholdCtrl.text
+                                        .replaceAll(',', '')
+                                        .trim(),
+                                  ) ??
+                                  0;
+                              final vBaseAlert =
+                                  vRawAlert * _factorForDraftUnit(vAlertUnit);
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextField(
+                                          controller: v.thresholdCtrl,
+                                          onChanged: (_) => setState(() {}),
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                          decoration: InputDecoration(
+                                            labelText: s.storeThresholdLabel,
+                                            suffixText: _multiUnitMode
+                                                ? null
+                                                : _cleanBase,
+                                            isDense: true,
+                                            prefixIcon: const Icon(
+                                              Icons
+                                                  .notifications_active_outlined,
+                                              size: 17,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      if (_multiUnitMode) ...[
+                                        const SizedBox(width: 8),
+                                        SizedBox(
+                                          width: 112,
+                                          child:
+                                              DropdownButtonFormField<String>(
+                                            key: ValueKey(
+                                              'v_alert_${v.id}_${choices.join('|')}_$vAlertUnit',
+                                            ),
+                                            initialValue: vAlertUnit,
+                                            isExpanded: true,
+                                            decoration: InputDecoration(
+                                              labelText: s.storeUnitLabel,
+                                              isDense: true,
+                                              contentPadding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 12,
+                                              ),
+                                            ),
+                                            items: choices
+                                                .map(
+                                                  (u) => DropdownMenuItem(
+                                                    value: u,
+                                                    child: Text(
+                                                      u,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                )
+                                                .toList(),
+                                            onChanged: (val) => setState(
+                                              () => v.thresholdUnit = val,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  if (_multiUnitMode &&
+                                      vRawAlert > 0 &&
+                                      vAlertUnit.toLowerCase() !=
+                                          _cleanBase.toLowerCase())
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        s.storeAlertPreview(
+                                          '${formatQty(vRawAlert)} $vAlertUnit (${formatQty(vBaseAlert)} $_cleanBase)',
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: StoreColors.ochre,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+                            }),
                           ],
                         ),
                       );
@@ -707,6 +819,9 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                       SizedBox(
                         width: 118,
                         child: DropdownButtonFormField<String>(
+                          key: ValueKey(
+                            'open_${choices.join('|')}_$_openingUnit',
+                          ),
                           initialValue: _openingUnit,
                           isExpanded: true,
                           decoration: InputDecoration(
@@ -729,19 +844,88 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                 ),
                 const SizedBox(height: 12),
               ],
-              TextFormField(
-                controller: _thresholdCtrl,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: '${s.storeFieldAlertAt} ($_cleanBase)',
-                  prefixIcon: const Icon(
-                    Icons.notifications_active_outlined,
-                    size: 18,
-                  ),
-                ),
-              ),
+              Builder(builder: (_) {
+                final alertUnit = choices.contains(_thresholdUnit)
+                    ? _thresholdUnit!
+                    : _cleanBase;
+                final rawAlert = double.tryParse(
+                      _thresholdCtrl.text.replaceAll(',', '').trim(),
+                    ) ??
+                    0;
+                final baseAlert = rawAlert * _factorForDraftUnit(alertUnit);
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _thresholdCtrl,
+                            onChanged: (_) => setState(() {}),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              labelText: s.storeFieldAlertAt,
+                              suffixText: _multiUnitMode ? null : _cleanBase,
+                              prefixIcon: const Icon(
+                                Icons.notifications_active_outlined,
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (_multiUnitMode) ...[
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 118,
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                'alert_${choices.join('|')}_$alertUnit',
+                              ),
+                              initialValue: alertUnit,
+                              isExpanded: true,
+                              decoration: InputDecoration(
+                                labelText: s.storeUnitLabel,
+                              ),
+                              items: choices
+                                  .map(
+                                    (u) => DropdownMenuItem(
+                                      value: u,
+                                      child: Text(
+                                        u,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) =>
+                                  setState(() => _thresholdUnit = val),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (_multiUnitMode &&
+                        rawAlert > 0 &&
+                        alertUnit.toLowerCase() != _cleanBase.toLowerCase())
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          s.storeAlertPreview(
+                            '${formatQty(rawAlert)} $alertUnit (${formatQty(baseAlert)} $_cleanBase)',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: StoreColors.ochre,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              }),
             ],
             const SizedBox(height: 12),
             TextFormField(

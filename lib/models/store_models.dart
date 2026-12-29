@@ -242,6 +242,32 @@ class StoreMaterial {
     return currentQty;
   }
 
+  static bool _isExactMultiple(double value, double step) {
+    if (step <= 0) return false;
+    final ratio = value / step;
+    return (ratio - ratio.roundToDouble()).abs() < 0.001;
+  }
+
+  /// Picks the largest configured unit that divides [baseQty] evenly, so Edit
+  /// forms show `3 carton` instead of `360 pcs` when the user entered cartons.
+  ({double qty, String unit}) bestDisplayUnit(double baseQty) {
+    final baseClean = unit.trim().isEmpty ? 'pcs' : unit.trim();
+    if (baseQty.abs() < 0.001) {
+      return (qty: 0, unit: hasPackUnit ? packUnit.trim() : baseClean);
+    }
+    if (hasPackUnit &&
+        baseQty.abs() >= unitsPerPack - 0.001 &&
+        _isExactMultiple(baseQty.abs(), unitsPerPack)) {
+      return (qty: baseQty / unitsPerPack, unit: packUnit.trim());
+    }
+    if (hasMidUnit &&
+        baseQty.abs() >= unitsPerMid - 0.001 &&
+        _isExactMultiple(baseQty.abs(), unitsPerMid)) {
+      return (qty: baseQty / unitsPerMid, unit: midUnit.trim());
+    }
+    return (qty: baseQty, unit: baseClean);
+  }
+
   /// Formats a base-unit quantity cleanly across 1, 2, or 3 tiers
   /// (e.g. `5 bag`, `1 carton + 4 pcs`, or `1 carton + 2 packet + 3 pcs`).
   String formatStock(double baseQty) {

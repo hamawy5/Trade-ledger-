@@ -559,4 +559,13 @@ class AppStrings {
   String get storeLivePreview => _t('Conversion Preview', 'የልወጣ ምሳሌ');
   String get storeShowVariants => _t('Show variants', 'አይነቶችን አሳይ');
   String get storeHideVariants => _t('Hide variants', 'አይነቶችን ደብቅ');
+
+  // Phase 2.3 — Alert At unit selector & per-batch pack-size override
+  String storeAlertPreview(String text) =>
+      _t('Low stock alert at $text', 'ማስጠንቀቂያ: $text ሲቀር');
+  String get storePackOverrideToggle =>
+      _t('Different pack size?', 'የተለየ የካርቶን መጠን?');
+  String storePackSizeThisVoucher(String base, String pack) =>
+      _t('Actual $base per 1 $pack (this batch)', 'በዚህ ጭነት በ1 $pack ውስጥ ያለ $base');
+  String get storeResetDefault => _t('Default', 'መደበኛ');
 }

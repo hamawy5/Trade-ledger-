@@ -33,14 +33,20 @@ class _VoucherLineDraft {
     this.variantId,
     this.selectedUnit,
     String qtyText = '',
-  }) : qtyCtrl = TextEditingController(text: qtyText);
+  })  : qtyCtrl = TextEditingController(text: qtyText),
+        customFactorCtrl = TextEditingController();
 
   String? materialId;
   String? variantId;
   String? selectedUnit;
+  bool overridePackSize = false;
   final TextEditingController qtyCtrl;
+  final TextEditingController customFactorCtrl;
 
-  void dispose() => qtyCtrl.dispose();
+  void dispose() {
+    qtyCtrl.dispose();
+    customFactorCtrl.dispose();
+  }
 }
 
 class _StoreVoucherSheet extends StatefulWidget {
@@ -134,6 +140,8 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
         line.selectedUnit = next == StoreMovementType.stockIn && mat.hasPackUnit
             ? mat.packUnit
             : mat.unit;
+        line.overridePackSize = false;
+        line.customFactorCtrl.clear();
       }
     });
   }
@@ -215,17 +223,33 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
       String? variantId,
       double qty,
       String? unit,
+      double? factorOverride,
     })>[];
     for (final line in _lines) {
       if (line.materialId == null) continue;
+      final mat = controller.materialById(line.materialId);
+      if (mat == null) continue;
       final qty =
           double.tryParse(line.qtyCtrl.text.replaceAll(',', '').trim()) ?? 0;
       if (qty.abs() > 0.0001) {
+        final resolvedUnit = mat.resolveUnitName(line.selectedUnit);
+        final canOverride = mat.availableUnits.length > 1 &&
+            resolvedUnit.toLowerCase() != mat.unit.toLowerCase();
+        final customFactor = double.tryParse(
+          line.customFactorCtrl.text.replaceAll(',', '').trim(),
+        );
+        final factorOverride = (canOverride &&
+                line.overridePackSize &&
+                customFactor != null &&
+                customFactor > 0)
+            ? customFactor
+            : null;
         parsedLines.add((
           materialId: line.materialId!,
           variantId: line.variantId,
           qty: qty,
           unit: line.selectedUnit,
+          factorOverride: factorOverride,
         ));
       }
     }
@@ -441,7 +465,18 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
               final resolvedUnit = mat != null
                   ? mat.resolveUnitName(line.selectedUnit)
                   : '';
-              final factor = mat?.factorForUnit(resolvedUnit) ?? 1.0;
+              final defaultFactor = mat?.factorForUnit(resolvedUnit) ?? 1.0;
+              final canOverridePack = mat != null &&
+                  unitOptions.length > 1 &&
+                  resolvedUnit.toLowerCase() != mat.unit.toLowerCase();
+              final customFactor = double.tryParse(
+                line.customFactorCtrl.text.replaceAll(',', '').trim(),
+              );
+              final isOverrideActive = canOverridePack && line.overridePackSize;
+              final hasValidCustomFactor =
+                  isOverrideActive && customFactor != null && customFactor > 0;
+              final effectiveFactor =
+                  hasValidCustomFactor ? customFactor : defaultFactor;
 
               final rawQty = double.tryParse(
                     line.qtyCtrl.text.replaceAll(',', '').trim(),
@@ -452,7 +487,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                       : _type == StoreMovementType.stockOut
                           ? -rawQty.abs()
                           : rawQty) *
-                  factor;
+                  effectiveFactor;
 
               final currentBaseQty = mat?.qtyFor(variantId: line.variantId);
               final afterQty =
@@ -530,6 +565,8 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                                             nextMat.hasPackUnit
                                         ? nextMat.packUnit
                                         : nextMat.unit);
+                                line.overridePackSize = false;
+                                line.customFactorCtrl.clear();
                               });
                             },
                           ),
@@ -554,6 +591,7 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                     if (mat != null && mat.hasVariants) ...[
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String?>(
+                        key: ValueKey('var_${i}_${mat.id}_${line.variantId}'),
                         initialValue: mat.variants.any(
                           (v) => v.id == line.variantId,
                         )
@@ -656,6 +694,9 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                           Expanded(
                             flex: 3,
                             child: DropdownButtonFormField<String>(
+                              key: ValueKey(
+                                'unit_${i}_${mat?.id}_$resolvedUnit',
+                              ),
                               initialValue: resolvedUnit,
                               isExpanded: true,
                               decoration: InputDecoration(
@@ -681,13 +722,127 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                                     ),
                                   )
                                   .toList(),
-                              onChanged: (val) =>
-                                  setState(() => line.selectedUnit = val),
+                              onChanged: (val) => setState(() {
+                                line.selectedUnit = val;
+                                line.overridePackSize = false;
+                                line.customFactorCtrl.clear();
+                              }),
                             ),
                           ),
                         ],
                       ],
                     ),
+                    // Per-batch pack-size override (e.g. 500 vs 350 pcs/carton)
+                    if (canOverridePack) ...[
+                      const SizedBox(height: 8),
+                      if (!isOverrideActive)
+                        InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => setState(() {
+                            line.overridePackSize = true;
+                            if (line.customFactorCtrl.text.trim().isEmpty) {
+                              line.customFactorCtrl.text =
+                                  formatQty(defaultFactor);
+                            }
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 3,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.tune_rounded,
+                                  size: 14,
+                                  color: StoreColors.teal,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  s.storePackOverrideToggle,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: StoreColors.teal,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '(${formatQty(defaultFactor)} ${mat.unit})',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: StoreColors.inkMuted,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+                          decoration: BoxDecoration(
+                            color: StoreColors.ochreSoft.withAlpha(150),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: StoreColors.ochre.withAlpha(90),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: line.customFactorCtrl,
+                                  onChanged: (_) => setState(() {}),
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                    color: StoreColors.ink,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                  decoration: InputDecoration(
+                                    labelText: s.storePackSizeThisVoucher(
+                                      mat.unit,
+                                      resolvedUnit,
+                                    ),
+                                    hintText: formatQty(defaultFactor),
+                                    suffixText: mat.unit,
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 10,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: StoreColors.ochre,
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () => setState(() {
+                                  line.overridePackSize = false;
+                                  line.customFactorCtrl.clear();
+                                }),
+                                child: Text(s.storeResetDefault),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                     // Live Remaining Stock Preview Banner
                     if (mat != null &&
                         currentBaseQty != null &&
@@ -718,19 +873,44 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                             ),
                             const SizedBox(width: 6),
                             Expanded(
-                              child: Text(
-                                '${mat.formatStock(currentBaseQty)}  →  ${mat.formatStock(afterQty)}'
-                                '${mat.hasMultiUnit && rawQty.abs() > 0.001 ? "  (= ${formatQty(afterQty)} ${mat.unit})" : ""}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: overStock
-                                      ? StoreColors.terracotta
-                                      : StoreColors.tealDark,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${mat.formatStock(currentBaseQty)}  →  ${mat.formatStock(afterQty)}'
+                                    '${mat.hasMultiUnit && rawQty.abs() > 0.001 ? "  (= ${formatQty(afterQty)} ${mat.unit})" : ""}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: overStock
+                                          ? StoreColors.terracotta
+                                          : StoreColors.tealDark,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  if (hasValidCustomFactor &&
+                                      rawQty.abs() > 0.001)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        '${baseDelta >= 0 ? '+' : '−'}${formatQty(rawQty.abs())} $resolvedUnit'
+                                        ' = ${baseDelta >= 0 ? '+' : '−'}${formatQty(baseDelta.abs())} ${mat.unit}'
+                                        ' (1 $resolvedUnit = ${formatQty(customFactor)} ${mat.unit})',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: overStock
+                                              ? StoreColors.terracotta
+                                              : StoreColors.ochre,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                           ],

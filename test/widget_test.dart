@@ -398,8 +398,8 @@ void main() {
       final inRes = await controller.createStoreVoucher(
         type: StoreMovementType.stockIn,
         lines: [
-          (materialId: matA.id, variantId: null, qty: 20, unit: null),
-          (materialId: matB.id, variantId: null, qty: 10, unit: null),
+          (materialId: matA.id, variantId: null, qty: 20, unit: null, factorOverride: null),
+          (materialId: matB.id, variantId: null, qty: 10, unit: null, factorOverride: null),
         ],
       );
       expect(inRes.error, isNull);
@@ -411,7 +411,7 @@ void main() {
       final badOut = await controller.createStoreVoucher(
         type: StoreMovementType.stockOut,
         partyLabel: 'To Shop',
-        lines: [(materialId: matB.id, variantId: null, qty: 50, unit: null)],
+        lines: [(materialId: matB.id, variantId: null, qty: 50, unit: null, factorOverride: null)],
       );
       expect(badOut.error, isNotNull);
       expect(controller.materialById(matB.id)!.currentQty, 12);
@@ -421,8 +421,8 @@ void main() {
         type: StoreMovementType.stockOut,
         partyLabel: 'To Shop',
         lines: [
-          (materialId: matA.id, variantId: null, qty: 30, unit: null),
-          (materialId: matB.id, variantId: null, qty: 5, unit: null),
+          (materialId: matA.id, variantId: null, qty: 30, unit: null, factorOverride: null),
+          (materialId: matB.id, variantId: null, qty: 5, unit: null, factorOverride: null),
         ],
       );
       expect(outRes.error, isNull);
@@ -478,7 +478,7 @@ void main() {
       final inRes = await controller.createStoreVoucher(
         type: StoreMovementType.stockIn,
         lines: [
-          (materialId: bolts.id, variantId: null, qty: 1, unit: 'carton'),
+          (materialId: bolts.id, variantId: null, qty: 1, unit: 'carton', factorOverride: null),
         ],
       );
       expect(inRes.error, isNull);
@@ -497,7 +497,7 @@ void main() {
         type: StoreMovementType.stockOut,
         partyLabel: 'To Shop',
         lines: [
-          (materialId: bolts.id, variantId: null, qty: 1, unit: 'pcs'),
+          (materialId: bolts.id, variantId: null, qty: 1, unit: 'pcs', factorOverride: null),
         ],
       );
       expect(outRes.error, isNull);
@@ -532,7 +532,7 @@ void main() {
         type: StoreMovementType.stockOut,
         partyLabel: 'To Shop',
         lines: [
-          (materialId: leadRoll.id, variantId: 'v150', qty: 4, unit: 'roll'),
+          (materialId: leadRoll.id, variantId: 'v150', qty: 4, unit: 'roll', factorOverride: null),
         ],
       );
       expect(outRes.error, isNull);
@@ -573,7 +573,7 @@ void main() {
       await controller.createStoreVoucher(
         type: StoreMovementType.stockIn,
         lines: [
-          (materialId: screws.id, variantId: null, qty: 2, unit: 'carton'),
+          (materialId: screws.id, variantId: null, qty: 2, unit: 'carton', factorOverride: null),
         ],
       );
       expect(controller.materialById(screws.id)!.currentQty, 80);
@@ -582,7 +582,7 @@ void main() {
       final pktOut = await controller.createStoreVoucher(
         type: StoreMovementType.stockOut,
         lines: [
-          (materialId: screws.id, variantId: null, qty: 1, unit: 'packet'),
+          (materialId: screws.id, variantId: null, qty: 1, unit: 'packet', factorOverride: null),
         ],
       );
       expect(pktOut.error, isNull);
@@ -596,7 +596,7 @@ void main() {
       await controller.createStoreVoucher(
         type: StoreMovementType.stockOut,
         lines: [
-          (materialId: screws.id, variantId: null, qty: 3, unit: 'pcs'),
+          (materialId: screws.id, variantId: null, qty: 3, unit: 'pcs', factorOverride: null),
         ],
       );
       expect(
@@ -641,6 +641,72 @@ void main() {
       expect(backlight.inStockVariantCount, 1);
       expect(backlight.lowVariantCount, 1);
       expect(backlight.finishedVariantCount, 0);
+    });
+
+    test(
+        'Phase 2.3: bestDisplayUnit preserves pack unit on Edit & per-batch factorOverride handles 500 vs 350 pcs/carton',
+        () async {
+      // 1) bestDisplayUnit across 3 tiers (1 carton = 6 packet = 120 pcs)
+      final tiered = StoreMaterial(
+        id: 'm_tier',
+        name: 'Panel Strip',
+        unit: 'pcs',
+        midUnit: 'packet',
+        unitsPerMid: 20,
+        packUnit: 'carton',
+        unitsPerPack: 120,
+        currentQty: 360,
+        lowStockThreshold: 360,
+        createdAt: DateTime(2026),
+      );
+      expect(tiered.bestDisplayUnit(360), (qty: 3.0, unit: 'carton'));
+      expect(tiered.bestDisplayUnit(140), (qty: 7.0, unit: 'packet'));
+      expect(tiered.bestDisplayUnit(145), (qty: 145.0, unit: 'pcs'));
+      expect(tiered.bestDisplayUnit(0), (qty: 0.0, unit: 'carton'));
+
+      // 2) Per-batch pack-size override (500 pcs/carton vs 350 pcs/carton)
+      final controller = LedgerController(MemoryLedgerRepository());
+      await controller.init();
+
+      final connectors = await controller.addStoreMaterial(
+        name: 'LED Connector',
+        category: 'Lighting',
+        unit: 'pcs',
+        packUnit: 'carton',
+        unitsPerPack: 500,
+        openingQty: 0,
+        lowStockThreshold: 200,
+      );
+
+      final res = await controller.createStoreVoucher(
+        type: StoreMovementType.stockIn,
+        lines: [
+          (
+            materialId: connectors.id,
+            variantId: null,
+            qty: 1,
+            unit: 'carton',
+            factorOverride: 500,
+          ),
+          (
+            materialId: connectors.id,
+            variantId: null,
+            qty: 1,
+            unit: 'carton',
+            factorOverride: 350,
+          ),
+        ],
+      );
+      expect(res.error, isNull);
+      expect(controller.materialById(connectors.id)!.currentQty, 850);
+      expect(
+        res.voucher!.items[0].formatMovementQty(),
+        '+1 carton (+500 pcs)',
+      );
+      expect(
+        res.voucher!.items[1].formatMovementQty(),
+        '+1 carton (+350 pcs)',
+      );
     });
   });
 }

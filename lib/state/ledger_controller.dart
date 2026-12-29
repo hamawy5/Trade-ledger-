@@ -1490,6 +1490,7 @@ class LedgerController extends ChangeNotifier {
       String? variantId,
       double qty,
       String? unit,
+      double? factorOverride,
     })> lines,
     String partyLabel = '',
     String note = '',
@@ -1514,7 +1515,12 @@ class LedgerController extends ChangeNotifier {
           ? (mat.variantById(line.variantId) ?? mat.variants.first)
           : null;
       final resolvedUnit = mat.resolveUnitName(line.unit);
-      final factor = mat.factorForUnit(resolvedUnit);
+      final defaultFactor = mat.factorForUnit(resolvedUnit);
+      final factor = (resolvedUnit.toLowerCase() != mat.unit.toLowerCase() &&
+              line.factorOverride != null &&
+              line.factorOverride! > 0)
+          ? line.factorOverride!
+          : defaultFactor;
 
       final signedEnteredQty = type == StoreMovementType.stockIn
           ? line.qty.abs()
