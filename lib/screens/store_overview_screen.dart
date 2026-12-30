@@ -541,7 +541,8 @@ class StoreOverviewScreen extends StatelessWidget {
                                   ),
                                   Text(
                                     [
-                                      if (v.partyLabel.isNotEmpty) v.partyLabel,
+                                      if (v.partyLabel.isNotEmpty)
+                                        s.displayStorePartyLabel(v.partyLabel),
                                       AppFormatters.dayMonth(v.date),
                                     ].join(' · '),
                                     maxLines: 1,

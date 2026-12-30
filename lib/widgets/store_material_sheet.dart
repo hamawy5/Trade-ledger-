@@ -626,60 +626,81 @@ class _StoreMaterialSheetState extends State<_StoreMaterialSheet> {
                             if (_multiUnitMode) ...[
                               const SizedBox(height: 8),
                               if (!v.useCustomPackSize)
-                                InkWell(
-                                  borderRadius: BorderRadius.circular(10),
-                                  onTap: () => setState(() {
-                                    v.useCustomPackSize = true;
-                                    if (v.packSizeCtrl.text.trim().isEmpty &&
-                                        _computedUnitsPerPack > 1) {
-                                      v.packSizeCtrl.text =
-                                          formatQty(_computedUnitsPerPack);
-                                    }
-                                  }),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 3,
-                                    ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Padding(
-                                          padding: EdgeInsets.only(top: 1),
-                                          child: Icon(
-                                            Icons.inventory_outlined,
-                                            size: 14,
-                                            color: StoreColors.teal,
-                                          ),
+                                Material(
+                                  color: StoreColors.ochreSoft.withAlpha(115),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => setState(() {
+                                      v.useCustomPackSize = true;
+                                      if (v.packSizeCtrl.text.trim().isEmpty &&
+                                          _computedUnitsPerPack > 1) {
+                                        v.packSizeCtrl.text =
+                                            formatQty(_computedUnitsPerPack);
+                                      }
+                                    }),
+                                    child: Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: StoreColors.ochre.withAlpha(120),
                                         ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                s.storeVariantCustomPack,
-                                                style: const TextStyle(
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: StoreColors.teal,
-                                                ),
-                                              ),
-                                              Text(
-                                                s.storeVariantPackDefault(
-                                                  parentDefaultFormula,
-                                                ),
-                                                style: const TextStyle(
-                                                  fontSize: 10.5,
-                                                  color: StoreColors.inkMuted,
-                                                ),
-                                              ),
-                                            ],
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: StoreColors.ochre
+                                                  .withAlpha(32),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: const Icon(
+                                              Icons.inventory_2_outlined,
+                                              size: 16,
+                                              color: StoreColors.ochre,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 9),
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  s.storeVariantCustomPack,
+                                                  style: const TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: StoreColors.ink,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  s.storeVariantPackDefault(
+                                                    parentDefaultFormula,
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: StoreColors.ochre,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.edit_outlined,
+                                            size: 17,
+                                            color: StoreColors.ochre,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 )

@@ -222,7 +222,8 @@ class _StoreMovementsScreenState extends State<StoreMovementsScreen> {
                           const SizedBox(height: 4),
                           Text(
                             [
-                              if (v.partyLabel.isNotEmpty) v.partyLabel,
+                              if (v.partyLabel.isNotEmpty)
+                                s.displayStorePartyLabel(v.partyLabel),
                               AppFormatters.dateTime(v.date),
                             ].join(' · '),
                             style: const TextStyle(

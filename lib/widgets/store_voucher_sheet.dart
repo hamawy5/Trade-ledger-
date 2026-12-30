@@ -265,10 +265,13 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
     }
 
     setState(() => _saving = true);
+    final rawParty = _partyCtrl.text.trim();
+    final canonicalParty =
+        (rawParty == 'To Shop' || rawParty == 'ወደ ሱቅ') ? 'To Shop' : rawParty;
     final res = await controller.createStoreVoucher(
       type: _type,
       lines: parsedLines,
-      partyLabel: _partyCtrl.text.trim(),
+      partyLabel: canonicalParty,
       note: _noteCtrl.text.trim(),
     );
 
@@ -750,49 +753,107 @@ class _StoreVoucherSheetState extends State<_StoreVoucherSheet> {
                     if (canOverridePack) ...[
                       const SizedBox(height: 8),
                       if (!isOverrideActive)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => setState(() {
-                            line.overridePackSize = true;
-                            if (line.customFactorCtrl.text.trim().isEmpty) {
-                              line.customFactorCtrl.text =
-                                  formatQty(defaultFactor);
-                            }
-                          }),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 3,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.tune_rounded,
-                                  size: 14,
-                                  color: StoreColors.teal,
+                        Material(
+                          color: StoreColors.ochreSoft.withAlpha(135),
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(() {
+                              line.overridePackSize = true;
+                              if (line.customFactorCtrl.text.trim().isEmpty) {
+                                line.customFactorCtrl.text =
+                                    formatQty(defaultFactor);
+                              }
+                            }),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: StoreColors.ochre.withAlpha(135),
+                                  width: 1.1,
                                 ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  s.storePackOverrideToggle,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: StoreColors.teal,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(6),
+                                    decoration: BoxDecoration(
+                                      color: StoreColors.ochre.withAlpha(36),
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                    child: const Icon(
+                                      Icons.tune_rounded,
+                                      size: 16,
+                                      color: StoreColors.ochre,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '(${formatQty(defaultFactor)} ${mat.unit})',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: StoreColors.inkMuted,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          s.storePackOverrideToggle,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: StoreColors.ink,
+                                          ),
+                                        ),
+                                        Text(
+                                          '1 $resolvedUnit = ${formatQty(defaultFactor)} ${mat.unit}',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: StoreColors.ochre,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: StoreColors.ochre.withAlpha(110),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          s.edit,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: StoreColors.ochre,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        const Icon(
+                                          Icons.edit_outlined,
+                                          size: 13,
+                                          color: StoreColors.ochre,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         )

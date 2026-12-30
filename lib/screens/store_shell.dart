@@ -6,14 +6,20 @@ import '../models/store_models.dart';
 import '../state/ledger_controller.dart';
 import '../widgets/store_material_sheet.dart';
 import '../widgets/store_voucher_sheet.dart';
+import 'settings_screen.dart';
 import 'store_materials_screen.dart';
 import 'store_movements_screen.dart';
 import 'store_overview_screen.dart';
 
 class StoreShell extends StatefulWidget {
-  const StoreShell({super.key, required this.onSwitchToLedger});
+  const StoreShell({
+    super.key,
+    required this.onSwitchToLedger,
+    this.onTabChanged,
+  });
 
   final VoidCallback onSwitchToLedger;
+  final ValueChanged<int>? onTabChanged;
 
   @override
   State<StoreShell> createState() => _StoreShellState();
@@ -23,11 +29,17 @@ class _StoreShellState extends State<StoreShell> {
   int _selectedIndex = 0;
   String _materialsFilter = 'all';
 
+  void _selectTab(int idx) {
+    setState(() => _selectedIndex = idx);
+    widget.onTabChanged?.call(idx);
+  }
+
   void _openMaterials(String filter) {
     setState(() {
       _materialsFilter = filter;
       _selectedIndex = 1;
     });
+    widget.onTabChanged?.call(1);
   }
 
   void _showStoreQuickMenu() {
@@ -117,13 +129,17 @@ class _StoreShellState extends State<StoreShell> {
       StoreOverviewScreen(
         onSwitchToLedger: widget.onSwitchToLedger,
         onOpenMaterialsTab: _openMaterials,
-        onOpenMovementsTab: () => setState(() => _selectedIndex = 2),
+        onOpenMovementsTab: () => _selectTab(2),
       ),
       StoreMaterialsScreen(
         onSwitchToLedger: widget.onSwitchToLedger,
         initialFilter: _materialsFilter,
       ),
       StoreMovementsScreen(onSwitchToLedger: widget.onSwitchToLedger),
+      Theme(
+        data: AppTheme.light(),
+        child: const SettingsScreen(),
+      ),
     ];
 
     return Theme(
@@ -134,21 +150,22 @@ class _StoreShellState extends State<StoreShell> {
           index: _selectedIndex,
           children: pages,
         ),
-        floatingActionButton: FloatingActionButton(
-          backgroundColor: StoreColors.ochre,
-          foregroundColor: Colors.white,
-          onPressed: _showStoreQuickMenu,
-          tooltip: s.storeQuickActions,
-          child: const Icon(Icons.add_rounded, size: 28),
-        ),
+        floatingActionButton: _selectedIndex == 3
+            ? null
+            : FloatingActionButton(
+                backgroundColor: StoreColors.ochre,
+                foregroundColor: Colors.white,
+                onPressed: _showStoreQuickMenu,
+                tooltip: s.storeQuickActions,
+                child: const Icon(Icons.add_rounded, size: 28),
+              ),
         bottomNavigationBar: Container(
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: StoreColors.border)),
           ),
           child: NavigationBar(
             selectedIndex: _selectedIndex,
-            onDestinationSelected: (idx) =>
-                setState(() => _selectedIndex = idx),
+            onDestinationSelected: _selectTab,
             destinations: [
               NavigationDestination(
                 icon: const Icon(Icons.warehouse_outlined),
@@ -174,6 +191,11 @@ class _StoreShellState extends State<StoreShell> {
                 icon: const Icon(Icons.swap_vert_rounded),
                 selectedIcon: const Icon(Icons.swap_vert_rounded),
                 label: s.storeNavMovements,
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.settings_outlined),
+                selectedIcon: const Icon(Icons.settings_rounded),
+                label: s.navSettings,
               ),
             ],
           ),

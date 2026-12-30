@@ -468,6 +468,15 @@ class AppStrings {
   String get storeFieldFromHint => _t('e.g. Haji Ahmed or Truck 12', 'ለምሳሌ ሃጂ አህመድ ወይም መኪና 12');
   String get storeFieldToOptional => _t('To (optional)', 'ወዴት / ለማን (አማራጭ)');
   String get storeDefaultToShop => _t('To Shop', 'ወደ ሱቅ');
+  /// Translates saved default party labels ("To Shop" / "ወደ ሱቅ") dynamically
+  /// when switching language, while leaving custom supplier/buyer names intact.
+  String displayStorePartyLabel(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed == 'To Shop' || trimmed == 'ወደ ሱቅ') {
+      return storeDefaultToShop;
+    }
+    return trimmed;
+  }
   String get storePickContact => _t('Pick contact', 'ሰው ምረጥ');
   String get storeAddItemLine => _t('Add Material', 'እቃ ጨምር');
   String get storeVoucherNoteHint => _t('Optional note (no ETB debt created)', 'ማስታወሻ (ምንም የብር እዳ አይመዘግብም)');

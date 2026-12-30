@@ -786,9 +786,15 @@ void main() {
       expect(restored.variantById('v_350')!.unitsPerPack, 350);
       expect(restored.variantById('v_500')!.unitsPerPack, 500);
 
-      // Amharic wording check
+      // Amharic wording & dynamic party label conversion check
+      expect(controller.strings.displayStorePartyLabel('To Shop'), 'To Shop');
+      expect(controller.strings.displayStorePartyLabel('ወደ ሱቅ'), 'To Shop');
+      expect(controller.strings.displayStorePartyLabel('Biruk'), 'Biruk');
       await controller.toggleLanguage();
       expect(controller.strings.storePackOverrideToggle, 'የተለየ የእሽግ መጠን?');
+      expect(controller.strings.displayStorePartyLabel('To Shop'), 'ወደ ሱቅ');
+      expect(controller.strings.displayStorePartyLabel('ወደ ሱቅ'), 'ወደ ሱቅ');
+      expect(controller.strings.displayStorePartyLabel('Biruk'), 'Biruk');
     });
   });
 }

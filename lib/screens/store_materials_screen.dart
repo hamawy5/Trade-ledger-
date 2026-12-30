@@ -202,7 +202,7 @@ class _StoreMaterialsScreenState extends State<StoreMaterialsScreen> {
                     ),
                     title: Text(
                       '${v.voucherNo}${item.variantLabel.isNotEmpty ? " · ${item.variantLabel}" : ""}'
-                      '${v.partyLabel.isNotEmpty ? " · ${v.partyLabel}" : ""}',
+                      '${v.partyLabel.isNotEmpty ? " · ${s.displayStorePartyLabel(v.partyLabel)}" : ""}',
                       style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,

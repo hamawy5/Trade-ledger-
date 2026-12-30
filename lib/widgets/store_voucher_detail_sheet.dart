@@ -175,7 +175,7 @@ class _StoreVoucherDetailSheetState extends State<_StoreVoucherDetailSheet> {
                         ? Icons.storefront_outlined
                         : Icons.local_shipping_outlined,
                     label: s.storeVoucherParty,
-                    value: v.partyLabel,
+                    value: s.displayStorePartyLabel(v.partyLabel),
                   ),
                 ],
                 const Divider(height: 16, color: StoreColors.border),
