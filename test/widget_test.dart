@@ -797,4 +797,38 @@ void main() {
       expect(controller.strings.displayStorePartyLabel('Biruk'), 'Biruk');
     });
   });
+
+  testWidgets('StoreHouse navigation tabs switch cleanly without resetting',
+      (tester) async {
+    await tester.pumpWidget(
+      TradeLedgerApp(repository: MemoryLedgerRepository()),
+    );
+    await tester.pumpAndSettle();
+
+    // Jump to StoreHouse via the top pill button
+    await tester.tap(find.text('Store'));
+    await tester.pumpAndSettle();
+    expect(find.text('StoreHouse'), findsOneWidget);
+
+    // Tap Materials tab and verify it switches cleanly and stays on Materials
+    await tester.tap(find.text('Materials'));
+    await tester.pumpAndSettle();
+    expect(find.text('Materials'), findsWidgets);
+    expect(find.text('Total Items'), findsNothing);
+
+    // Tap Movements tab
+    await tester.tap(find.text('Movements'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total Items'), findsNothing);
+
+    // Tap Settings tab inside StoreHouse
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Language / ቋንቋ'), findsOneWidget);
+
+    // Return to Overview tab
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total Items'), findsOneWidget);
+  });
 }

@@ -234,91 +234,47 @@ class _AppShellState extends State<AppShell> {
       },
     );
 
-    // Performance design:
-    // • Both environments are wrapped in RepaintBoundary & passed via `child:`
-    //   so dragging sideways causes ZERO widget rebuilds and tracks 1:1 with touch.
-    // • No ClipRRect, no full-screen BoxShadow blur, no Opacity saveLayer.
-    // • Depth + fade effect uses only GPU Transform.scale + translucent scrim overlay.
+    // Pure native PageView (no custom Transform/Opacity/Stack switching) so:
+    // • Touch dragging tracks 1:1 at 60/120fps on both Web and Android.
+    // • Tree shape never changes -> zero darkening, zero remounts, zero lost tab state.
     // • Environment swipe is enabled ONLY on Home (Ledger) or Overview (Store),
     //   so inner tabs (e.g. Ledger TabBarView) and filter chips own horizontal swipes.
-    return ColoredBox(
-      color: const Color(0xFF0E2A33),
-      child: PageView(
-        controller: _pageCtrl,
-        physics: _canSwipeEnvironments
-            ? const PageScrollPhysics(parent: ClampingScrollPhysics())
-            : const NeverScrollableScrollPhysics(),
-        onPageChanged: (idx) {
-          if (_activeEnvPage != idx) {
-            setState(() => _activeEnvPage = idx);
-          }
-        },
-        children: [
-          _LightweightEnvPage(
-            controller: _pageCtrl,
-            index: 0,
-            scrimColor: const Color(0xFF0E233A),
-            child: RepaintBoundary(child: ledgerScaffold),
-          ),
-          _LightweightEnvPage(
-            controller: _pageCtrl,
-            index: 1,
-            scrimColor: const Color(0xFF09312B),
-            child: RepaintBoundary(child: storeShell),
-          ),
-        ],
-      ),
+    return PageView(
+      controller: _pageCtrl,
+      physics: _canSwipeEnvironments
+          ? const ClampingScrollPhysics()
+          : const NeverScrollableScrollPhysics(),
+      onPageChanged: (idx) {
+        if (_activeEnvPage != idx) {
+          setState(() => _activeEnvPage = idx);
+        }
+      },
+      children: [
+        _KeepAlivePage(child: ledgerScaffold),
+        _KeepAlivePage(child: storeShell),
+      ],
     );
   }
 }
 
-class _LightweightEnvPage extends StatelessWidget {
-  const _LightweightEnvPage({
-    required this.controller,
-    required this.index,
-    required this.scrimColor,
-    required this.child,
-  });
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child});
 
-  final PageController controller;
-  final int index;
-  final Color scrimColor;
   final Widget child;
 
   @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: controller,
-      child: child,
-      builder: (context, cachedChild) {
-        final double page =
-            (controller.hasClients && controller.position.haveDimensions)
-                ? (controller.page ?? controller.initialPage.toDouble())
-                : controller.initialPage.toDouble();
-        final double abs = (page - index).abs().clamp(0.0, 1.0);
-
-        // Zero transform / overlay cost while resting on a page.
-        if (abs < 0.001) {
-          return cachedChild!;
-        }
-
-        final double scale = 1.0 - (0.045 * abs);
-        final int scrimAlpha = (abs * 115).round();
-
-        return Transform.scale(
-          scale: scale,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              cachedChild!,
-              IgnorePointer(
-                child: ColoredBox(color: scrimColor.withAlpha(scrimAlpha)),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+    super.build(context);
+    return widget.child;
   }
 }
 
