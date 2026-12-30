@@ -28,9 +28,13 @@ class StoreShell extends StatefulWidget {
 class _StoreShellState extends State<StoreShell> {
   int _selectedIndex = 0;
   String _materialsFilter = 'all';
+  final Set<int> _visitedTabs = {0};
 
   void _selectTab(int idx) {
-    setState(() => _selectedIndex = idx);
+    setState(() {
+      _selectedIndex = idx;
+      _visitedTabs.add(idx);
+    });
     widget.onTabChanged?.call(idx);
   }
 
@@ -38,6 +42,7 @@ class _StoreShellState extends State<StoreShell> {
     setState(() {
       _materialsFilter = filter;
       _selectedIndex = 1;
+      _visitedTabs.add(1);
     });
     widget.onTabChanged?.call(1);
   }
@@ -131,15 +136,21 @@ class _StoreShellState extends State<StoreShell> {
         onOpenMaterialsTab: _openMaterials,
         onOpenMovementsTab: () => _selectTab(2),
       ),
-      StoreMaterialsScreen(
-        onSwitchToLedger: widget.onSwitchToLedger,
-        initialFilter: _materialsFilter,
-      ),
-      StoreMovementsScreen(onSwitchToLedger: widget.onSwitchToLedger),
-      Theme(
-        data: AppTheme.light(),
-        child: const SettingsScreen(),
-      ),
+      _visitedTabs.contains(1)
+          ? StoreMaterialsScreen(
+              onSwitchToLedger: widget.onSwitchToLedger,
+              initialFilter: _materialsFilter,
+            )
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(2)
+          ? StoreMovementsScreen(onSwitchToLedger: widget.onSwitchToLedger)
+          : const SizedBox.shrink(),
+      _visitedTabs.contains(3)
+          ? Theme(
+              data: AppTheme.light(),
+              child: const SettingsScreen(),
+            )
+          : const SizedBox.shrink(),
     ];
 
     return Theme(

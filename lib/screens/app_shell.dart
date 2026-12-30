@@ -30,9 +30,16 @@ class _AppShellState extends State<AppShell> {
   int _storeIndex = 0;
   int _activeEnvPage = 0;
   int _ledgerTab = 0;
+  bool _canSwipe = true;
+  final Set<int> _visitedLedgerTabs = {0};
 
-  bool get _canSwipeEnvironments =>
-      _activeEnvPage == 0 ? _selectedIndex == 0 : _storeIndex == 0;
+  void _syncSwipeLock() {
+    final nextCanSwipe =
+        _activeEnvPage == 0 ? _selectedIndex == 0 : _storeIndex == 0;
+    if (nextCanSwipe != _canSwipe) {
+      setState(() => _canSwipe = nextCanSwipe);
+    }
+  }
 
   @override
   void dispose() {
@@ -43,7 +50,7 @@ class _AppShellState extends State<AppShell> {
   void _slideToPage(int page) {
     _pageCtrl.animateToPage(
       page,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 280),
       curve: Curves.easeOutCubic,
     );
   }
@@ -52,6 +59,16 @@ class _AppShellState extends State<AppShell> {
     setState(() {
       _ledgerTab = tabIndex;
       _selectedIndex = 1;
+      _visitedLedgerTabs.add(1);
+      _canSwipe = false;
+    });
+  }
+
+  void _selectLedgerTab(int idx) {
+    setState(() {
+      _selectedIndex = idx;
+      _visitedLedgerTabs.add(idx);
+      _canSwipe = _activeEnvPage == 0 ? idx == 0 : _storeIndex == 0;
     });
   }
 
@@ -167,9 +184,15 @@ class _AppShellState extends State<AppShell> {
         onNavigateLedger: _openLedgerTab,
         onOpenStore: () => _slideToPage(1),
       ),
-      LedgerScreen(initialTab: _ledgerTab),
-      const ContactsScreen(),
-      const SettingsScreen(),
+      _visitedLedgerTabs.contains(1)
+          ? LedgerScreen(initialTab: _ledgerTab)
+          : const SizedBox.shrink(),
+      _visitedLedgerTabs.contains(2)
+          ? const ContactsScreen()
+          : const SizedBox.shrink(),
+      _visitedLedgerTabs.contains(3)
+          ? const SettingsScreen()
+          : const SizedBox.shrink(),
     ];
 
     final ledgerScaffold = Scaffold(
@@ -188,7 +211,7 @@ class _AppShellState extends State<AppShell> {
         ),
         child: NavigationBar(
           selectedIndex: _selectedIndex,
-          onDestinationSelected: (idx) => setState(() => _selectedIndex = idx),
+          onDestinationSelected: _selectLedgerTab,
           destinations: [
             NavigationDestination(
               icon: const Icon(Icons.space_dashboard_outlined),
@@ -229,29 +252,34 @@ class _AppShellState extends State<AppShell> {
       onSwitchToLedger: () => _slideToPage(0),
       onTabChanged: (idx) {
         if (_storeIndex != idx) {
-          setState(() => _storeIndex = idx);
+          _storeIndex = idx;
+          _syncSwipeLock();
         }
       },
     );
 
-    // Pure native PageView (no custom Transform/Opacity/Stack switching) so:
-    // • Touch dragging tracks 1:1 at 60/120fps on both Web and Android.
-    // • Tree shape never changes -> zero darkening, zero remounts, zero lost tab state.
-    // • Environment swipe is enabled ONLY on Home (Ledger) or Overview (Store),
-    //   so inner tabs (e.g. Ledger TabBarView) and filter chips own horizontal swipes.
+    // Pure native PageView engineered for zero mid-swipe stutter:
+    // • `onPageChanged` NEVER calls setState while swiping Home <-> Overview
+    //   (no full-tree rebuild at the 50% midpoint!).
+    // • `allowImplicitScrolling: true` pre-renders the adjacent page offscreen
+    //   so even the very first drag tracks 1:1 with your finger.
+    // • Each environment sits inside a RepaintBoundary (single GPU texture slide).
+    // • Environment swipe is enabled ONLY on Home (Ledger) or Overview (Store).
     return PageView(
       controller: _pageCtrl,
-      physics: _canSwipeEnvironments
+      allowImplicitScrolling: true,
+      physics: _canSwipe
           ? const ClampingScrollPhysics()
           : const NeverScrollableScrollPhysics(),
       onPageChanged: (idx) {
-        if (_activeEnvPage != idx) {
-          setState(() => _activeEnvPage = idx);
-        }
+        _activeEnvPage = idx;
+        // Only trigger a rebuild if the swipe lock actually needs to change;
+        // Home <-> Overview keeps _canSwipe == true with ZERO rebuilds!
+        _syncSwipeLock();
       },
       children: [
-        _KeepAlivePage(child: ledgerScaffold),
-        _KeepAlivePage(child: storeShell),
+        _KeepAlivePage(child: RepaintBoundary(child: ledgerScaffold)),
+        _KeepAlivePage(child: RepaintBoundary(child: storeShell)),
       ],
     );
   }
