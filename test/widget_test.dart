@@ -830,5 +830,19 @@ void main() {
     await tester.tap(find.text('Overview'));
     await tester.pumpAndSettle();
     expect(find.text('Total Items'), findsOneWidget);
+
+    // Go to Materials, switch back to Ledger via top pill, then return to Store
+    await tester.tap(find.text('Materials'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total Items'), findsNothing);
+
+    await tester.tap(find.text('Ledger').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Customers Owe You'), findsOneWidget);
+
+    await tester.tap(find.text('Store'));
+    await tester.pumpAndSettle();
+    // Keep-alive preserves Materials tab cleanly
+    expect(find.text('Total Items'), findsNothing);
   });
 }

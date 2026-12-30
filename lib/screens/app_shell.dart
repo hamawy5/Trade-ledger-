@@ -258,29 +258,38 @@ class _AppShellState extends State<AppShell> {
       },
     );
 
-    // Pure native PageView engineered for zero mid-swipe stutter:
-    // • `onPageChanged` NEVER calls setState while swiping Home <-> Overview
-    //   (no full-tree rebuild at the 50% midpoint!).
+    // Pure native PageView engineered for zero mid-swipe / mid-animation stutter:
+    // • `onPageChanged` NEVER calls setState (fires at 50% midpoint!).
+    // • `_syncSwipeLock()` only runs on `ScrollEndNotification` (depth == 0),
+    //   AFTER a drag or top-button `animateToPage` completely settles.
     // • `allowImplicitScrolling: true` pre-renders the adjacent page offscreen
     //   so even the very first drag tracks 1:1 with your finger.
     // • Each environment sits inside a RepaintBoundary (single GPU texture slide).
     // • Environment swipe is enabled ONLY on Home (Ledger) or Overview (Store).
-    return PageView(
-      controller: _pageCtrl,
-      allowImplicitScrolling: true,
-      physics: _canSwipe
-          ? const ClampingScrollPhysics()
-          : const NeverScrollableScrollPhysics(),
-      onPageChanged: (idx) {
-        _activeEnvPage = idx;
-        // Only trigger a rebuild if the swipe lock actually needs to change;
-        // Home <-> Overview keeps _canSwipe == true with ZERO rebuilds!
-        _syncSwipeLock();
+    return NotificationListener<ScrollEndNotification>(
+      onNotification: (notification) {
+        if (notification.depth == 0 &&
+            _pageCtrl.hasClients &&
+            _pageCtrl.position.haveDimensions) {
+          _activeEnvPage = (_pageCtrl.page ?? _activeEnvPage.toDouble()).round();
+          _syncSwipeLock();
+        }
+        return false;
       },
-      children: [
-        _KeepAlivePage(child: RepaintBoundary(child: ledgerScaffold)),
-        _KeepAlivePage(child: RepaintBoundary(child: storeShell)),
-      ],
+      child: PageView(
+        controller: _pageCtrl,
+        allowImplicitScrolling: true,
+        physics: _canSwipe
+            ? const ClampingScrollPhysics()
+            : const NeverScrollableScrollPhysics(),
+        onPageChanged: (idx) {
+          _activeEnvPage = idx;
+        },
+        children: [
+          _KeepAlivePage(child: RepaintBoundary(child: ledgerScaffold)),
+          _KeepAlivePage(child: RepaintBoundary(child: storeShell)),
+        ],
+      ),
     );
   }
 }
